@@ -1,72 +1,84 @@
 # Résumé Engine
 
-A single-file, browser-only résumé builder for people who know their work cold but have a hard time saying it concisely. Guided onboarding turns rambling into tight, verifiable bullets; a Studio organizes every version into per-opportunity folders; and one click exports a clean, one-page PDF.
+**Don't draft. Just talk.** A résumé builder for people who know their work cold but
+over-explain it. You point a coding agent at this repo, ramble about what you do, and it
+writes a tight, quantified résumé for you. Then a single-file visual builder lets you
+style it and export a clean one-page PDF.
 
-No account. No server. No build step. Your data lives only in your browser and never leaves your machine.
+No account. No server. No API keys. Your data lives only on your machine.
 
-![status](https://img.shields.io/badge/status-v1-blue) ![license](https://img.shields.io/badge/license-MIT-green)
+![status](https://img.shields.io/badge/status-v1-blue) ![license](https://img.shields.io/badge/license-MIT-green) ![agent-native](https://img.shields.io/badge/agent--native-AGENTS.md-6d8bff)
 
-## Why
+## The idea
 
-Most résumé tools are either rigid templates or blank pages. Neither helps the person who *has* the substance but over-explains it. This one is built around that problem:
+The worst part of a résumé is the writing — the painstaking, self-conscious drafting.
+So this tool doesn't make you do it. The AI you already use (Claude Code, Cursor, any
+coding agent) becomes the drafting engine: it interviews you in plain conversation,
+pushes for real numbers, tightens every line to one verb, and writes your content.
+The app is the design studio on top.
 
-- **Onboarding constrains you** — one line, one verb, one number at a time.
-- **The Studio treats each application as a folder**, so tailoring a résumé for a new role never mangles the one that's already working.
-- **WYSIWYG to the pixel** — what fits on screen fits on the page.
+## Quickstart (the good way — draft with an agent)
+
+1. **Clone it and open it in your coding agent:**
+   ```bash
+   git clone https://github.com/mikemarrotte/resume-engine
+   cd resume-engine
+   ```
+   Open the folder in Claude Code, Cursor, Cline — anything that reads `AGENTS.md`.
+2. **Kick off the interview.** Tell your agent:
+   > Read AGENTS.md and interview me to draft my résumé.
+3. **Just talk.** Ramble about each role the way you'd tell a friend. The agent handles
+   the discipline — verbs, numbers, one line each — and writes `resume-data.json`. It
+   invents nothing and asks when it needs a fact.
+4. **Open the builder.** Serve the folder so previews and PDF export work fully:
+   ```bash
+   python3 -m http.server 8000   # then visit http://localhost:8000
+   ```
+   In onboarding, hit **Load resume-data.json**, then pick a design and export.
+
+Prefer not to use an agent? Onboarding also has a **Type it in by hand** form and a
+**PDF import** — the tool works fully without any AI.
 
 ## Features
 
-- **Onboarding** — upload an existing PDF (text extracted locally, in-browser) *or* answer a short guided intake. Re-run any time.
-- **Studio hub** — builds grouped into opportunity folders; ★ a working final per opportunity; duplicate to branch the next one.
-- **Inline editing** — click any text on the résumé and type. An Adobe-style Properties panel handles format, styling, and structure.
-- **5 formats × 5 design variables** — Signal, Ledger, Split, Marquee, Mono, each mixable via *title / voice / marks / field / ink / stamp* for a wide range of looks.
-- **One-page guarantee** — a live page-1 marker and a "Fit page" button; print output is clamped to a single page.
-- **Export** — image-perfect PDF straight to Downloads, vector/selectable PDF via the print dialog, or raw JSON for backup/re-import.
-- **Refine (Review Room)** — a flashcard pass of sharpening questions that can write straight back onto the résumé.
-- **Help/Wiki** — built-in docs, reachable from anywhere.
+- **Agent-native drafting** — `AGENTS.md` / `CLAUDE.md` turn any coding agent into your
+  résumé interviewer. Conversation in, tight résumé out.
+- **Studio hub** — every résumé is a "build," grouped into opportunity folders (one per
+  application). Star a working final per opportunity; duplicate to tailor the next.
+- **Inline builder** — click any text to edit; 5 formats × 5 design variables for a wide
+  range of looks; fixed one-page sheet with a "Fit page" control.
+- **Export** — image-perfect one-page PDF to your downloads, vector/selectable PDF via
+  the print dialog, or raw JSON to back up and re-import.
+- **Field Manual** — built-in docs, reachable from anywhere.
+- **Private by design** — a static HTML file. No backend, no telemetry; your content is
+  never transmitted.
 
-## Run it
+## Files
 
-It's one file. Any of these work:
-
-```bash
-# just open it
-open index.html            # macOS
-xdg-open index.html        # Linux
-
-# or serve it (recommended — some browsers restrict file:// features)
-python3 -m http.server 8000
-# then visit http://localhost:8000
-```
-
-Needs internet on first load for CDN libraries (React, Tailwind, fonts, jsPDF, pdf.js, html2canvas).
-
-## How it's built
-
-A single `index.html`: React (via in-browser Babel) + Tailwind (CDN). All state persists to `localStorage`. There is no backend and no telemetry. The only network calls are the CDN library/font fetches — none of your content is transmitted.
+| File | What it is |
+|---|---|
+| `index.html` | The entire app — builder, Studio, onboarding, wiki. Open or serve it. |
+| `AGENTS.md` | The drafting-engine instructions your coding agent reads. |
+| `CLAUDE.md` | Pointer to `AGENTS.md` for Claude Code. |
+| `resume-data.example.json` | A full, valid example of the data the agent writes. |
 
 ## Add a template
 
-Templates are plain React components registered in one array. To add one:
+Templates are plain React components in one array. Copy `SignalTemplate`, then register
+your component in `TEMPLATES`:
 
-1. Write a component `function MyTemplate({ d, accent, vars, F }) { ... }` that renders `d` (the résumé data) onto white paper. Copy `SignalTemplate` as a starting point.
-2. Register it in the `TEMPLATES` array:
-   ```js
-   { id: 'mine', name: 'Mine', desc: 'One-line description', comp: MyTemplate }
-   ```
-3. It automatically appears in the format picker, the Studio thumbnails, and the design variables.
+```js
+{ id: 'mine', name: 'Mine', desc: 'One-line description', comp: MyTemplate }
+```
 
-The data shape (`resume-data.json`) is documented by the `BLANK_DATA` object near the top of the script.
+It automatically appears in the format picker, Studio thumbnails, and design variables.
+The data shape is documented in `AGENTS.md` and by `BLANK_DATA` in `index.html`.
 
 ## Roadmap
 
-- **Cover letters** — a second build type in the same Studio, with shared styling.
+- **Cover letters** — a second build type in the same Studio, same styling.
 - **More templates** — the registry is ready; contributions welcome.
-- **AI-assisted PDF parsing** — today the PDF importer extracts text for reference and auto-fills email/phone; smarter structuring is a natural next step (bring-your-own key).
-
-## Privacy
-
-Static HTML. Your résumé content is never uploaded. Clearing browser data clears your builds — use **Export JSON** to keep backups.
+- **Richer agent loop** — round-trip refinement (agent edits, builder hot-reloads).
 
 ## License
 

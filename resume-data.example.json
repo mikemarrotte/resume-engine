@@ -1,0 +1,51 @@
+{
+  "basics": {
+    "name": "Jordan Rivera",
+    "label": "Senior Product Designer",
+    "email": "jordan@example.com",
+    "phone": "(555) 010-4477",
+    "location": "Austin, TX",
+    "website": "jordanrivera.design",
+    "summary": "Product designer with eight years shipping consumer and B2B software end to end — research, interaction design, and design systems. Led the redesign that lifted activation 34%, and built the component library three squads now ship on.",
+    "links": [{ "label": "LinkedIn", "url": "linkedin.com/in/jordanrivera" }]
+  },
+  "experience": [
+    {
+      "company": "Northwind",
+      "role": "Senior Product Designer",
+      "location": "Remote",
+      "start": "Mar 2021",
+      "end": "Present",
+      "bullets": [
+        "Owned the onboarding redesign end to end — research through ship — lifting new-user activation 34% in two quarters.",
+        "Built and maintain the design system three product squads ship on, cutting design-to-dev handoff time roughly in half.",
+        "Ran a weekly research cadence with 40+ customer interviews that reshaped the FY24 roadmap."
+      ]
+    },
+    {
+      "company": "Beacon Labs",
+      "role": "Product Designer",
+      "location": "Austin, TX",
+      "start": "Jun 2017",
+      "end": "Feb 2021",
+      "bullets": [
+        "Designed the flagship mobile app from zero to 100k users across iOS and Android.",
+        "Introduced usability testing to the team; adopted as standard practice across four product teams."
+      ]
+    }
+  ],
+  "projects": [
+    { "name": "Palette", "link": "palette.tools", "description": "Open-source accessible color-system generator — 3k GitHub stars.", "bullets": [] }
+  ],
+  "education": [
+    { "school": "University of Texas at Austin", "degree": "B.F.A. — Design", "location": "", "start": "", "end": "2016", "notes": "" }
+  ],
+  "skills": [
+    { "group": "Design", "items": ["Product design", "Design systems", "Prototyping", "Figma", "User research"] },
+    { "group": "Build", "items": ["HTML / CSS", "React basics", "Design tokens"] }
+  ],
+  "extras": [
+    { "title": "Speaking", "detail": "Config 2023 — “Design systems that survive reorgs”" },
+    { "title": "Interests", "detail": "Letterpress printing, trail running" }
+  ]
+}
