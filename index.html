@@ -1,0 +1,2536 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Résumé Engine — open-source résumé builder</title>
+    <link rel="icon"
+        href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230f172a'/%3E%3Cpath d='M37 5 L13 38 h13 L27 59 L51 25 H37 Z' fill='%233b82f6'/%3E%3C/svg%3E">
+
+    <!-- External Dependencies -->
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <!-- Pinned to Babel 7: Babel 8 defaults to the automatic JSX runtime, which emits `import`
+         statements that can't run in a plain <script> and crash this in-browser-transpiled app. -->
+    <script src="https://unpkg.com/@babel/standalone@7.26.4/babel.min.js"></script>
+    <script src="https://unpkg.com/jszip@3.10.1/dist/jszip.min.js"></script>
+    <script src="https://unpkg.com/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
+    <script src="https://unpkg.com/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+    <script src="https://unpkg.com/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link
+        href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600;8..60,700&family=Space+Grotesk:wght@400;500;600;700&display=swap"
+        rel="stylesheet">
+
+    <style>
+        /* ============================================================
+           Design system — "the app is a lit studio space; the résumé
+           is a clean sheet of paper on the desk."
+           Refs, one element each:
+             · Linear        → ambient aurora light source (depth)
+             · visionOS      → layered translucent glass slabs
+             · Braun / TE    → precise mono specimen labels
+             · Kinfolk       → editorial display type + negative space
+             · Müller-Brockmann → oversized index-numeral wayfinding
+        ============================================================ */
+        :root {
+            --bg: #060a16;
+            --ink: #e8ecf5;
+            --ink-dim: #93a0b8;
+            --ink-faint: #5b6884;
+            --line: rgba(150, 170, 210, 0.10);
+            --line-bright: rgba(160, 180, 220, 0.22);
+            --accent: #6d8bff;
+            --accent-warm: #f0a868;
+            --glass: rgba(146, 166, 214, 0.045);
+            --glass-hi: rgba(255, 255, 255, 0.06);
+            --radius: 20px;
+            --display: 'Space Grotesk', 'Inter', sans-serif;
+        }
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: var(--bg);
+            color: var(--ink);
+            /* Linear-style ambient field: two soft light sources bleeding into
+               deep space, over a faint structural grid — a lit room, not a page. */
+            background-image:
+                radial-gradient(1100px 720px at 18% -8%, rgba(94, 118, 220, 0.20), transparent 60%),
+                radial-gradient(900px 640px at 108% 12%, rgba(226, 138, 92, 0.10), transparent 55%),
+                radial-gradient(1200px 900px at 50% 118%, rgba(70, 92, 180, 0.14), transparent 60%),
+                linear-gradient(180deg, #070c1a 0%, #060a16 55%, #04060f 100%);
+            background-attachment: fixed;
+        }
+        /* Film grain — material warmth over the ambient field (very subtle). */
+        body::before {
+            content: '';
+            position: fixed; inset: 0; z-index: 0; pointer-events: none;
+            opacity: 0.4; mix-blend-mode: overlay;
+            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.35'/%3E%3C/svg%3E");
+        }
+        #root { position: relative; z-index: 1; }
+
+        .font-mono { font-family: 'JetBrains Mono', monospace; }
+        .font-display { font-family: var(--display); letter-spacing: -0.02em; }
+
+        /* Braun/TE specimen label — the interface tags itself. */
+        .eyebrow {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 10px; letter-spacing: 0.28em; text-transform: uppercase;
+            color: var(--ink-faint);
+        }
+
+        /* visionOS layered glass — inner top highlight + long soft shadow so
+           panels read as floating slabs, not flat boxes. */
+        .glass-panel {
+            background: linear-gradient(180deg, var(--glass-hi), var(--glass) 40%);
+            backdrop-filter: blur(22px) saturate(140%);
+            -webkit-backdrop-filter: blur(22px) saturate(140%);
+            border: 1px solid var(--line);
+            box-shadow:
+                inset 0 1px 0 rgba(255, 255, 255, 0.07),
+                0 1px 2px rgba(0, 0, 0, 0.3),
+                0 24px 60px -28px rgba(0, 0, 0, 0.75);
+        }
+
+        ::-webkit-scrollbar { width: 9px; height: 9px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: rgba(140,160,210,0.18); border-radius: 5px; border: 2px solid transparent; background-clip: content-box; }
+        ::-webkit-scrollbar-thumb:hover { background: rgba(140,160,210,0.32); background-clip: content-box; }
+
+        .tpl-card { transition: transform .22s cubic-bezier(.2,.7,.2,1), box-shadow .22s ease, border-color .22s ease; }
+        .tpl-card:hover {
+            transform: translateY(-6px);
+            border-color: var(--line-bright);
+            box-shadow: inset 0 1px 0 rgba(255,255,255,0.08), 0 30px 70px -24px rgba(0, 0, 0, 0.85);
+        }
+
+        /* Corner registration ticks — a spatial frame around the working area. */
+        .space-frame { position: fixed; inset: 14px; z-index: 0; pointer-events: none; }
+        .space-frame i {
+            position: absolute; width: 16px; height: 16px;
+            border-color: var(--line-bright); border-style: solid; border-width: 0;
+        }
+        .space-frame .tl { top: 0; left: 0; border-top-width: 1px; border-left-width: 1px; }
+        .space-frame .tr { top: 0; right: 0; border-top-width: 1px; border-right-width: 1px; }
+        .space-frame .bl { bottom: 0; left: 0; border-bottom-width: 1px; border-left-width: 1px; }
+        .space-frame .br { bottom: 0; right: 0; border-bottom-width: 1px; border-right-width: 1px; }
+
+        @keyframes floatIn { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+        .float-in { animation: floatIn .5s cubic-bezier(.2,.7,.2,1) both; }
+
+        /* Inline editing affordances (screen only) */
+        .inline-edit { border-radius: 2px; min-width: 4px; }
+        .inline-edit:hover { box-shadow: 0 0 0 1px rgba(37, 99, 235, .28); cursor: text; }
+        .inline-edit:focus { outline: none; box-shadow: 0 0 0 1.5px rgba(37, 99, 235, .65); background: rgba(37, 99, 235, .05); }
+        /* Empty fields collapse (matching print) and only reveal themselves —
+           with their placeholder — while hovering their entry or when focused. */
+        .inline-edit:empty { display: none !important; }
+        .sel-wrap:hover .inline-edit:empty,
+        .inline-edit:empty:focus { display: revert !important; }
+        .inline-edit:empty::before { content: attr(data-ph); color: #cbd5e1; }
+        .sel-wrap { border-radius: 3px; }
+        .sel-wrap:hover { box-shadow: 0 0 0 1px rgba(37, 99, 235, .18); }
+        .sel-active { box-shadow: 0 0 0 1.5px rgba(37, 99, 235, .55) !important; }
+        ul .add-bullet { opacity: 0; list-style: none; cursor: pointer; font-size: 9px; color: #94a3b8; transition: opacity .15s; }
+        ul:hover .add-bullet { opacity: 1; }
+
+        /* Resume paper always renders its colors, on screen and in print */
+        #print-area, #print-area * {
+            -webkit-print-color-adjust: exact;
+            print-color-adjust: exact;
+        }
+
+        @media print {
+            html, body {
+                background-color: #ffffff !important;
+                background-image: none !important;
+                color: black !important;
+            }
+
+            .no-print { display: none !important; }
+            .inline-edit, .sel-wrap, .sel-active { box-shadow: none !important; }
+            .inline-edit:empty { display: none !important; }
+
+            #app-shell {
+                min-height: 0 !important;
+                padding: 0 !important;
+                display: block !important;
+            }
+
+            #preview-pane {
+                overflow: visible !important;
+                padding: 0 !important;
+                display: block !important;
+            }
+
+            /* The resume is the only thing that prints. Fixed to exactly one page:
+               the flex chain stretches the template (and the Split sidebar) to the
+               full page so there's no white strip, while height + overflow:hidden
+               make a second page structurally impossible. */
+            #print-area {
+                box-shadow: none !important;
+                border-radius: 0 !important;
+                width: 7.5in !important;
+                max-width: 7.5in !important;
+                height: 9.95in !important;
+                min-height: 0 !important;
+                max-height: 9.95in !important;
+                overflow: hidden !important;
+                margin: 0 !important;
+                display: flex !important;
+                flex-direction: column !important;
+                break-inside: avoid !important;
+                page-break-inside: avoid !important;
+                break-after: avoid !important;
+                page-break-after: avoid !important;
+            }
+
+            #print-area > div:first-child {
+                flex: 1 1 auto;
+                display: flex;
+                flex-direction: column;
+                min-height: 0 !important;
+            }
+
+            #print-area > div:first-child > div {
+                flex: 1 1 auto;
+                min-height: 0 !important;
+            }
+
+            /* 0.5in matches the printable area the preview is sized against (7.5 x 10in)
+               and is the safe default across print dialogs. */
+            @page {
+                size: letter;
+                margin: 0.5in;
+            }
+
+            #zoom-shell { zoom: 1 !important; }
+        }
+    </style>
+</head>
+
+<body>
+    <div id="root"></div>
+
+    <!-- Diagnostic safety net: shows any startup error on screen instead of a blank page. -->
+    <script>
+        (function () {
+            function showError(title, detail) {
+                var root = document.getElementById('root');
+                if (!root || root.children.length > 0) return;
+                root.innerHTML = '<div style="max-width:640px;margin:80px auto;padding:24px;border:1px solid #7f1d1d;border-radius:12px;background:#1c0a0a;font-family:monospace;color:#fecaca;">' +
+                    '<div style="font-weight:bold;margin-bottom:8px;">' + title + '</div>' +
+                    '<div style="white-space:pre-wrap;font-size:12px;color:#fca5a5;">' + detail + '</div></div>';
+            }
+            window.addEventListener('error', function (e) {
+                showError('Resume Engine failed to start', (e.message || 'Unknown error') + (e.filename ? '\n' + e.filename + ':' + e.lineno : ''));
+            });
+        })();
+    </script>
+
+    <script type="text/babel" data-presets="react">
+        const { useState, useEffect, useRef, useContext } = React;
+
+        const STORAGE_KEY = 'resume_engine_oss_v1';
+        const MONO = "'JetBrains Mono', monospace";
+        /* Paper width matches the printable area; PAGE_H is deliberately ~0.2in SHORT
+           of the true printable height (10.2in ≈ 979px) so print-time font rounding
+           can never push content onto page 2. Print CSS stretches the backgrounds to
+           the full page, so the buffer never shows as a white strip. */
+        /* Exact printable area for letter @ 0.5in margins: 7.5in x 10in = 720 x 960px.
+           PAGE_H is 950 (9.9in) — a 10px safety strip so print-time font rounding can
+           never create a second page. Print CSS also hard-clips to one page. */
+        const PAPER_W = 720;
+        const PAGE_H = 950;
+
+        /* ============================================================
+           Data model
+        ============================================================ */
+
+        const BLANK_DATA = {
+            basics: { name: '', label: '', email: '', phone: '', location: '', website: '', summary: '', links: [] },
+            experience: [], projects: [], education: [], skills: [], extras: []
+        };
+
+        /* Neutral demo persona — ships with the tool so templates preview well and new
+           users can explore before onboarding. Replaced entirely once someone runs
+           onboarding or imports their own content. Any resemblance is coincidental. */
+        const SAMPLE_DATA = {
+            basics: {
+                name: 'Jordan Rivera',
+                label: 'Senior Product Designer',
+                email: 'jordan@example.com',
+                phone: '(555) 010-4477',
+                location: 'Austin, TX',
+                website: 'jordanrivera.design',
+                summary: 'Product designer with eight years shipping consumer and B2B software end to end — research, interaction design, and design systems. Led the redesign that lifted activation 34%, and built the component library three squads now ship on.',
+                links: [{ label: 'LinkedIn', url: 'linkedin.com/in/jordanrivera' }]
+            },
+            experience: [
+                {
+                    company: 'Northwind', role: 'Senior Product Designer', location: 'Remote', start: 'Mar 2021', end: 'Present',
+                    bullets: [
+                        'Owned the onboarding redesign end to end — research through ship — lifting new-user activation 34% in two quarters.',
+                        'Built and maintain the design system three product squads ship on, cutting design-to-dev handoff time roughly in half.',
+                        'Ran a weekly research cadence with 40+ customer interviews that reshaped the FY24 roadmap.'
+                    ]
+                },
+                {
+                    company: 'Beacon Labs', role: 'Product Designer', location: 'Austin, TX', start: 'Jun 2017', end: 'Feb 2021',
+                    bullets: [
+                        'Designed the flagship mobile app from zero to 100k users across iOS and Android.',
+                        'Introduced usability testing to the team; adopted as standard practice across four product teams.'
+                    ]
+                }
+            ],
+            projects: [
+                { name: 'Palette', link: 'palette.tools', description: 'Open-source accessible color-system generator — 3k GitHub stars.', bullets: [] }
+            ],
+            education: [
+                { school: 'University of Texas at Austin', degree: 'B.F.A. — Design', location: '', start: '', end: '2016', notes: '' }
+            ],
+            skills: [
+                { group: 'Design', items: ['Product design', 'Design systems', 'Prototyping', 'Figma', 'User research'] },
+                { group: 'Build', items: ['HTML / CSS', 'React basics', 'Design tokens'] }
+            ],
+            extras: [
+                { title: 'Speaking', detail: 'Config 2023 — “Design systems that survive reorgs”' },
+                { title: 'Interests', detail: 'Letterpress printing, trail running' }
+            ]
+        };
+
+        /* The tool ships blank; a first-run gets the sample so the gallery isn't empty. */
+        const DEFAULT_DATA = SAMPLE_DATA;
+
+        /* Coerce whatever a JSON import gives us into the exact shape the templates expect. */
+        const str = v => (typeof v === 'string' ? v : (v == null ? '' : String(v)));
+        const arr = v => (Array.isArray(v) ? v : []);
+        const toBullets = v => Array.isArray(v) ? v.map(str) : (typeof v === 'string' ? v.split('\n') : []);
+
+        function normalizeData(raw) {
+            const d = JSON.parse(JSON.stringify(BLANK_DATA));
+            if (!raw || typeof raw !== 'object') return d;
+            const b = raw.basics || raw.basic || {};
+            d.basics = {
+                name: str(b.name), label: str(b.label || b.title || b.headline),
+                email: str(b.email), phone: str(b.phone), location: str(b.location),
+                website: str(b.website || b.url), summary: str(b.summary || raw.summary),
+                links: arr(b.links || b.profiles).map(l => ({ label: str(l.label || l.network), url: str(l.url) }))
+            };
+            d.experience = arr(raw.experience || raw.work).map(e => ({
+                company: str(e.company || e.name), role: str(e.role || e.position || e.title),
+                location: str(e.location), start: str(e.start || e.startDate), end: str(e.end || e.endDate),
+                bullets: toBullets(e.bullets || e.highlights)
+            }));
+            d.projects = arr(raw.projects).map(p => ({
+                name: str(p.name), link: str(p.link || p.url), description: str(p.description),
+                bullets: toBullets(p.bullets || p.highlights)
+            }));
+            d.education = arr(raw.education).map(e => ({
+                school: str(e.school || e.institution), degree: str(e.degree || e.studyType || e.area),
+                location: str(e.location), start: str(e.start || e.startDate), end: str(e.end || e.endDate),
+                notes: str(e.notes)
+            }));
+            const rawSkills = arr(raw.skills);
+            d.skills = rawSkills.length && typeof rawSkills[0] === 'string'
+                ? [{ group: 'Skills', items: rawSkills.map(str) }]
+                : rawSkills.map(s => ({ group: str(s.group || s.name), items: arr(s.items || s.keywords).map(str) }));
+            d.extras = arr(raw.extras || raw.certifications || raw.awards).map(x => ({
+                title: str(x.title || x.name), detail: str(x.detail || x.issuer || x.summary)
+            }));
+            return d;
+        }
+
+        const cleanBullets = bullets => bullets.map(b => b.trim()).filter(Boolean);
+        const cleanItems = items => items.map(i => i.trim()).filter(Boolean);
+        const dateRange = (start, end) => [start, end].filter(Boolean).join(' — ');
+
+        /* ============================================================
+           Design variables — the five knobs, and their voices
+        ============================================================ */
+
+        const DEFAULT_VARS = { title: 'stack', voice: 'auto', marks: 'line', field: 'none', ink: 'hairline', stamp: 'none' };
+
+        const VAR_DEFS = [
+            { k: 'title', label: 'Title', hint: 'Header treatment (Signal & Split)', opts: [{ v: 'stack', label: 'stack' }, { v: 'band', label: 'band' }, { v: 'poster', label: 'poster' }, { v: 'quiet', label: 'quiet' }] },
+            { k: 'voice', label: 'Voice', hint: 'Type pairing', opts: [{ v: 'auto', label: 'auto' }, { v: 'editorial', label: 'serif' }, { v: 'grotesk', label: 'grotesk' }, { v: 'terminal', label: 'mono' }] },
+            { k: 'marks', label: 'Marks', hint: 'Section heading structure', opts: [{ v: 'line', label: 'rule' }, { v: 'index', label: '01' }, { v: 'tag', label: '[tag]' }, { v: 'tab', label: 'tab' }] },
+            { k: 'field', label: 'Field', hint: 'Paper texture', opts: [{ v: 'none', label: 'none' }, { v: 'dots', label: 'dots' }, { v: 'graph', label: 'graph' }, { v: 'topo', label: 'topo' }] },
+            { k: 'ink', label: 'Ink', hint: 'How the accent color deploys', opts: [{ v: 'hairline', label: 'hairline' }, { v: 'block', label: 'block' }, { v: 'marker', label: 'marker' }, { v: 'ticks', label: 'ticks' }] },
+            { k: 'stamp', label: 'Stamp', hint: 'Metadata chrome', opts: [{ v: 'none', label: 'none' }, { v: 'spec', label: 'spec' }, { v: 'seal', label: 'seal' }, { v: 'credits', label: 'credits' }] },
+        ];
+
+        function normVars(v) {
+            const out = { ...DEFAULT_VARS };
+            if (v) for (const def of VAR_DEFS) {
+                if (v[def.k] && def.opts.some(o => o.v === v[def.k])) out[def.k] = v[def.k];
+            }
+            return out;
+        }
+
+        const TPL_FONTS = {
+            signal: { display: "'Inter', sans-serif", body: "'Inter', sans-serif" },
+            ledger: { display: "'Source Serif 4', Georgia, serif", body: "'Source Serif 4', Georgia, serif" },
+            split: { display: "'Inter', sans-serif", body: "'Inter', sans-serif" },
+            marquee: { display: "'Inter', sans-serif", body: "'Inter', sans-serif" },
+            mono: { display: MONO, body: "'Inter', sans-serif" },
+        };
+        const VOICE_FONTS = {
+            editorial: { display: "'Source Serif 4', Georgia, serif", body: "'Source Serif 4', Georgia, serif" },
+            grotesk: { display: "'Space Grotesk', 'Inter', sans-serif", body: "'Inter', sans-serif" },
+            terminal: { display: MONO, body: "'Inter', sans-serif" },
+        };
+        const fontsFor = (voice, tpl) => ({ mono: MONO, ...(voice === 'auto' ? (TPL_FONTS[tpl] || TPL_FONTS.signal) : VOICE_FONTS[voice]) });
+
+        const FIELD_BG = {
+            none: 'none',
+            dots: 'radial-gradient(rgba(15,23,42,0.07) 1px, transparent 0)',
+            graph: 'linear-gradient(rgba(15,23,42,0.05) 1px, transparent 1px), linear-gradient(90deg, rgba(15,23,42,0.05) 1px, transparent 1px)',
+            topo: "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='260' height='260'%3E%3Cg fill='none' stroke='%230f172a' stroke-opacity='0.055' stroke-width='1'%3E%3Cpath d='M0 30 Q 65 5 130 30 T 260 30'/%3E%3Cpath d='M0 65 Q 65 38 130 65 T 260 65'/%3E%3Cpath d='M0 100 Q 65 76 130 100 T 260 100'/%3E%3Cpath d='M0 135 Q 65 106 130 135 T 260 135'/%3E%3Cpath d='M0 170 Q 65 148 130 170 T 260 170'/%3E%3Cpath d='M0 205 Q 65 176 130 205 T 260 205'/%3E%3Cpath d='M0 240 Q 65 218 130 240 T 260 240'/%3E%3C/g%3E%3C/svg%3E\")",
+        };
+        const FIELD_SIZE = { none: 'auto', dots: '16px 16px', graph: '24px 24px', topo: '260px 260px' };
+
+        /* ============================================================
+           Inline editing primitives
+        ============================================================ */
+
+        const EditCtx = React.createContext(null);
+
+        /* Editable text. Outside an EditCtx (gallery thumbnails) it renders static
+           text and vanishes when empty. Inside, it's contentEditable, commits on blur. */
+        const E = ({ v, set, style, className, block, ph, rich, firstLine }) => {
+            const ctx = useContext(EditCtx);
+            const Tag = block ? 'div' : 'span';
+            const body = (firstLine && v) ? <FirstSentence t={v} /> : (rich && v) ? <Rich t={v} /> : v;
+            if (!ctx) return v ? <Tag style={style} className={className}>{body}</Tag> : null;
+            return <Tag contentEditable suppressContentEditableWarning
+                className={'inline-edit ' + (className || '')}
+                style={style} data-ph={ph || '···'}
+                onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur(); } }}
+                onPaste={e => { e.preventDefault(); document.execCommand('insertText', false, e.clipboardData.getData('text/plain')); }}
+                onBlur={e => {
+                    /* currentTarget is only valid during dispatch — read it before the
+                       async state updater runs. */
+                    const txt = e.currentTarget.innerText.replace(/\s*\n\s*/g, ' ').trim();
+                    ctx.upd(d => set(d, txt));
+                }}
+            >{body}</Tag>;
+        };
+
+        /* Date range as a single editable field — renders "2015 — 2025", "2014",
+           or "Present" without dangling dashes, and parses edits back apart. */
+        const DateE = ({ v, get, style }) => (
+            <E v={dateRange(v.start, v.end)} ph="2020 — Present" style={style}
+                set={(d, val) => {
+                    const t = get(d); if (!t) return;
+                    const parts = val.split(/\s*—\s*|\s+-\s+/).map(x => x.trim()).filter(Boolean);
+                    if (parts.length > 1) { t.start = parts[0]; t.end = parts[1]; }
+                    else { t.start = ''; t.end = parts[0] || ''; }
+                }} />
+        );
+
+        /* Selection wrapper — click any entry on the canvas to focus it in the
+           properties pane, Adobe-style. */
+        const Sel = ({ s, style, className, children }) => {
+            const ctx = useContext(EditCtx);
+            if (!ctx) return <div style={style} className={className}>{children}</div>;
+            const active = ctx.sel && ctx.sel.key === s.key;
+            return <div style={style}
+                className={'sel-wrap ' + (active ? 'sel-active ' : '') + (className || '')}
+                onClickCapture={() => ctx.select(s)}>{children}</div>;
+        };
+
+        /* Bullets get a bold lead-in when they open with a short "Lead words:" phrase. */
+        const leadSplit = (t) => {
+            const c = t.indexOf(':');
+            return (c > 0 && c <= 48) ? [t.slice(0, c + 1), t.slice(c + 1)] : null;
+        };
+        const Rich = ({ t }) => {
+            const s = leadSplit(t);
+            return s ? <React.Fragment><b style={{ color: '#0f172a' }}>{s[0]}</b>{s[1]}</React.Fragment> : t;
+        };
+
+        /* Bolds the first sentence — used on the summary for flavor. */
+        const FirstSentence = ({ t }) => {
+            const m = t.match(/^(.+?[.!?])(\s[\s\S]*)?$/);
+            return m ? <React.Fragment><b>{m[1]}</b>{m[2] || ''}</React.Fragment> : t;
+        };
+
+        /* Editable bullet list. `get` returns the live bullets array from a draft.
+           listStyleType is set explicitly — Tailwind's preflight strips list markers. */
+        const EB = ({ items, get, style }) => {
+            const ctx = useContext(EditCtx);
+            if (!ctx && !cleanBullets(items).length) return null;
+            return (
+                <ul style={{ margin: '4px 0 0', paddingLeft: 16, listStyleType: 'disc', ...style }}>
+                    {items.map((x, j) => ctx
+                        ? <li key={j} style={{ marginBottom: 2 }}>
+                            <E v={x} rich ph="bullet — type here" set={(d, v) => { const a = get(d); if (v) a[j] = v; else a.splice(j, 1); }} />
+                          </li>
+                        : (x.trim() ? <li key={j} style={{ marginBottom: 2 }}><Rich t={x} /></li> : null))}
+                    {ctx && <li className="add-bullet no-print" style={{ marginLeft: -16 }}
+                        onClick={() => ctx.upd(d => get(d).push('New bullet'))}>+ bullet</li>}
+                </ul>
+            );
+        };
+
+        /* Contact line — each fragment individually editable. */
+        const ContactLine = ({ b, sep = '  ·  ', style, stacked }) => {
+            const fields = [
+                { v: b.email, set: (d, v) => d.basics.email = v },
+                { v: b.phone, set: (d, v) => d.basics.phone = v },
+                { v: b.location, set: (d, v) => d.basics.location = v },
+                { v: b.website, set: (d, v) => d.basics.website = v },
+                /* Links display condensed ("linkedin/handle") but round-trip to the
+                   full URL in the data when edited. */
+                ...b.links.map((l, i) => ({
+                    v: (l.url || l.label).replace(/^(https?:\/\/)?(www\.)?/, '').replace(/^linkedin\.com\/in\//, 'linkedin/'),
+                    set: (d, v) => d.basics.links[i].url = v.replace(/^linkedin\/(?!com)/, 'linkedin.com/in/')
+                })),
+            ].filter(f => f.v);
+            if (stacked) return (
+                <div style={style}>{fields.map((f, i) => <E key={i} block v={f.v} set={f.set} style={{ marginBottom: 3, wordBreak: 'break-word' }} />)}</div>
+            );
+            return (
+                <div style={style}>
+                    {fields.map((f, i) => <React.Fragment key={i}>{i > 0 && sep}<E v={f.v} set={f.set} /></React.Fragment>)}
+                </div>
+            );
+        };
+
+        /* ============================================================
+           Shared section heading — where Marks × Ink play out
+        ============================================================ */
+
+        const Head = ({ t, n, F, vars, accent, center, size, tight }) => {
+            const { marks, ink } = vars;
+            const fs = size || 10;
+            const wrap = { margin: tight ? '12px 0 5px' : '14px 0 7px', textAlign: center && marks !== 'tab' ? 'center' : 'left' };
+            const label = {
+                fontSize: fs, fontWeight: 700, letterSpacing: '0.16em', textTransform: 'uppercase',
+                fontFamily: marks === 'tag' ? MONO : F.display,
+                color: accent, display: 'inline-block'
+            };
+            if (ink === 'block') Object.assign(label, { background: accent, color: '#fff', padding: '2.5px 8px' });
+            if (ink === 'marker') Object.assign(label, { background: `linear-gradient(transparent 58%, ${accent}40 58%)`, padding: '0 3px' });
+            return (
+                <div style={wrap}>
+                    {marks === 'index' && <span style={{ fontFamily: MONO, fontSize: fs + 4, color: accent, marginRight: 8 }}>{String(n).padStart(2, '0')}</span>}
+                    {marks === 'tab' && <span style={{ display: 'inline-block', width: 14, height: 3, background: accent, marginRight: 8, verticalAlign: '3px' }} />}
+                    {ink === 'ticks' && marks === 'line' && <span style={{ display: 'inline-block', width: 6, height: 6, background: accent, marginRight: 7 }} />}
+                    <span style={label}>{marks === 'tag' ? `[ ${t} ]` : t}</span>
+                    {ink === 'hairline' && <div style={{ borderBottom: `1px solid ${accent}33`, marginTop: 4 }} />}
+                </div>
+            );
+        };
+
+        /* ============================================================
+           Paper chrome — Stamp & Ink overlays laid over any template
+        ============================================================ */
+
+        const initialsOf = (name) => (name || '').trim().split(/\s+/).map(w => w[0]).filter(Boolean).slice(0, 2).join('').toUpperCase() || '★';
+
+        const Seal = ({ accent, d }) => {
+            const id = React.useId();
+            const name = (d.basics.name || 'Original Document').toUpperCase();
+            const place = (d.basics.location || '').toUpperCase();
+            const ring = [name, place, 'MMXXVI'].filter(Boolean).join(' · ') + ' · ';
+            return (
+                <svg width="112" height="112" viewBox="0 0 112 112"
+                    style={{ position: 'absolute', bottom: 42, right: 36, opacity: 0.16, transform: 'rotate(-12deg)' }}>
+                    <circle cx="56" cy="56" r="53" fill="none" stroke={accent} strokeWidth="2" />
+                    <circle cx="56" cy="56" r="35" fill="none" stroke={accent} strokeWidth="1" />
+                    <path id={id} d="M56,56 m-44,0 a44,44 0 1,1 88,0 a44,44 0 1,1 -88,0" fill="none" />
+                    <text fontSize="8.5" fill={accent} fontFamily="'JetBrains Mono', monospace" letterSpacing="2">
+                        <textPath href={'#' + id}>{ring}</textPath>
+                    </text>
+                    <text x="56" y="61" textAnchor="middle" fontSize="14" fill={accent}
+                        fontFamily="'Space Grotesk', sans-serif" fontWeight="700">{initialsOf(d.basics.name)}</text>
+                </svg>
+            );
+        };
+
+        const PaperChrome = ({ vars, accent, d, tpl }) => (
+            <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 3 }}>
+                {vars.stamp === 'spec' && (
+                    <div style={{ position: 'absolute', top: 14, right: 18, fontFamily: MONO, fontSize: 7.5, lineHeight: 1.6, color: '#64748b', textAlign: 'right', letterSpacing: '0.08em' }}>
+                        <div>DOC · {initialsOf(d.basics.name)}-RES-001</div>
+                        <div>REV · 2026.07</div>
+                        <div>FMT · {tpl.toUpperCase()} / LTR</div>
+                    </div>
+                )}
+                {vars.stamp === 'seal' && <Seal accent={accent} d={d} />}
+                {vars.stamp === 'credits' && (
+                    <div style={{ position: 'absolute', bottom: 14, left: 0, right: 0, textAlign: 'center', fontFamily: MONO, fontSize: 8, letterSpacing: '0.12em', color: '#94a3b8' }}>
+                        written, produced & directed by {(d.basics.name || 'you').toLowerCase()}
+                    </div>
+                )}
+                {vars.ink === 'ticks' && <>
+                    {['tl', 'tr', 'bl', 'br'].map(c => (
+                        <div key={c} style={{
+                            position: 'absolute', width: 14, height: 14,
+                            top: c[0] === 't' ? 10 : 'auto', bottom: c[0] === 'b' ? 10 : 'auto',
+                            left: c[1] === 'l' ? 10 : 'auto', right: c[1] === 'r' ? 10 : 'auto',
+                            borderTop: c[0] === 't' ? `1.5px solid ${accent}` : 'none',
+                            borderBottom: c[0] === 'b' ? `1.5px solid ${accent}` : 'none',
+                            borderLeft: c[1] === 'l' ? `1.5px solid ${accent}` : 'none',
+                            borderRight: c[1] === 'r' ? `1.5px solid ${accent}` : 'none',
+                        }} />
+                    ))}
+                    <div style={{ position: 'absolute', bottom: 13, left: 32, fontFamily: MONO, fontSize: 7.5, letterSpacing: '0.1em', color: accent, opacity: 0.65 }}>
+                        40.7608° N · 111.8910° W — SLC
+                    </div>
+                </>}
+            </div>
+        );
+        /* ============================================================
+           Templates
+        ============================================================ */
+
+        /* --- 1. SIGNAL — modern minimal ------------------------------------ */
+        function SignalTemplate({ d, accent, vars, F }) {
+            const ctx = useContext(EditCtx);
+            const b = d.basics;
+            const H = (p) => <Head {...p} F={F} vars={vars} accent={accent} />;
+            return (
+                <div style={{ fontFamily: F.body, color: '#1e293b', fontSize: 11, lineHeight: 1.45, padding: '44px 46px' }}>
+                    <Sel s={{ key: 'basics', list: 'basics' }}>
+                        {vars.title === 'band' ? (
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', borderBottom: `2px solid ${accent}`, paddingBottom: 10 }}>
+                                <div>
+                                    <E block v={b.name} ph="Your Name" set={(d, v) => d.basics.name = v}
+                                        style={{ fontFamily: F.display, fontSize: 25, fontWeight: 800, letterSpacing: '-0.02em', color: '#0f172a' }} />
+                                    <E block v={b.label} ph="Title" set={(d, v) => d.basics.label = v}
+                                        style={{ fontSize: 11.5, fontWeight: 500, color: accent, marginTop: 2 }} />
+                                </div>
+                                <ContactLine b={b} stacked style={{ fontSize: 9.5, color: '#64748b', textAlign: 'right' }} />
+                            </div>
+                        ) : (<>
+                            <E block v={b.name} ph="Your Name" set={(d, v) => d.basics.name = v}
+                                style={{
+                                    fontFamily: F.display, fontWeight: 800, color: '#0f172a',
+                                    fontSize: vars.title === 'poster' ? 40 : vars.title === 'quiet' ? 16 : 29,
+                                    letterSpacing: vars.title === 'quiet' ? '0.22em' : '-0.02em',
+                                    textTransform: vars.title === 'quiet' ? 'uppercase' : 'none',
+                                    lineHeight: 1.05
+                                }} />
+                            <E block v={b.label} ph="Title" set={(d, v) => d.basics.label = v}
+                                style={{ fontSize: vars.title === 'poster' ? 14 : 12.5, fontWeight: 500, color: accent, marginTop: vars.title === 'poster' ? 6 : 2 }} />
+                            <ContactLine b={b} style={{ fontSize: 10, color: '#64748b', marginTop: 7 }} />
+                        </>)}
+                    </Sel>
+                    {(ctx || b.summary) && <>
+                        <H t="Profile" n={1} />
+                        <E block firstLine v={b.summary} set={(d, v) => d.basics.summary = v} />
+                    </>}
+                    {d.experience.length > 0 && <>
+                        <H t="Experience" n={2} />
+                        {d.experience.map((e, i) => (
+                            <Sel key={i} s={{ key: 'experience:' + i, list: 'experience', i }} style={{ marginBottom: 11 }}>
+                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+                                    <div style={{ fontWeight: 700, fontSize: 12, color: '#0f172a' }}>
+                                        <E v={e.role} ph="Role" set={(d, v) => d.experience[i].role = v} />
+                                        {(ctx || e.company) && <span style={{ fontWeight: 400, color: '#475569' }}> — <E v={e.company} ph="Company" set={(d, v) => d.experience[i].company = v} /></span>}
+                                    </div>
+                                    <div style={{ fontSize: 9.5, color: '#94a3b8', whiteSpace: 'nowrap', marginLeft: 12 }}>
+                                        <DateE v={e} get={d => d.experience[i]} />
+                                    </div>
+                                </div>
+                                <E block v={e.location} set={(d, v) => d.experience[i].location = v} style={{ fontSize: 9.5, color: '#94a3b8' }} />
+                                <EB items={e.bullets} get={d => d.experience[i].bullets} />
+                            </Sel>
+                        ))}
+                    </>}
+                    {d.projects.length > 0 && <>
+                        <H t="Projects" n={3} />
+                        {d.projects.map((p, i) => (
+                            <Sel key={i} s={{ key: 'projects:' + i, list: 'projects', i }} style={{ marginBottom: 8 }}>
+                                <E v={p.name} ph="Project" set={(d, v) => d.projects[i].name = v} style={{ fontWeight: 700, fontSize: 11.5, color: '#0f172a' }} />
+                                {(ctx || p.link) && <E v={p.link} ph="link" set={(d, v) => d.projects[i].link = v} style={{ fontSize: 9.5, color: accent, marginLeft: 8 }} />}
+                                <E block v={p.description} set={(d, v) => d.projects[i].description = v} />
+                                <EB items={p.bullets} get={d => d.projects[i].bullets} />
+                            </Sel>
+                        ))}
+                    </>}
+                    {d.education.length > 0 && <>
+                        <H t="Education" n={4} />
+                        {d.education.map((e, i) => (
+                            <Sel key={i} s={{ key: 'education:' + i, list: 'education', i }} style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 5 }}>
+                                <div>
+                                    <E v={e.degree} ph="Degree" set={(d, v) => d.education[i].degree = v} style={{ fontWeight: 600, color: '#0f172a' }} />
+                                    {(ctx || e.school) && <span style={{ color: '#475569' }}> — <E v={e.school} ph="School" set={(d, v) => d.education[i].school = v} /></span>}
+                                    <E block v={e.notes} set={(d, v) => d.education[i].notes = v} style={{ fontSize: 10, color: '#64748b' }} />
+                                </div>
+                                <div style={{ fontSize: 9.5, color: '#94a3b8', whiteSpace: 'nowrap', marginLeft: 12 }}>
+                                    <DateE v={e} get={d => d.education[i]} />
+                                </div>
+                            </Sel>
+                        ))}
+                    </>}
+                    {d.skills.length > 0 && <>
+                        <H t="Skills" n={5} />
+                        {d.skills.map((s, i) => (
+                            <Sel key={i} s={{ key: 'skills:' + i, list: 'skills', i }} style={{ marginBottom: 3 }}>
+                                <E v={s.group} ph="Group" set={(d, v) => d.skills[i].group = v} style={{ fontWeight: 600, color: '#0f172a' }} />
+                                {(ctx || s.group) && ': '}
+                                <E v={cleanItems(s.items).join(', ')} ph="skill, skill, skill" set={(d, v) => d.skills[i].items = v.split(',')} />
+                            </Sel>
+                        ))}
+                    </>}
+                    {d.extras.length > 0 && <>
+                        <H t="Beyond" n={6} />
+                        {d.extras.map((x, i) => (
+                            <Sel key={i} s={{ key: 'extras:' + i, list: 'extras', i }} style={{ marginBottom: 3 }}>
+                                <E v={x.title} ph="Title" set={(d, v) => d.extras[i].title = v} style={{ fontWeight: 600, color: '#0f172a' }} />
+                                {(ctx || x.detail) && <span style={{ color: '#64748b' }}> — <E v={x.detail} ph="Detail" set={(d, v) => d.extras[i].detail = v} /></span>}
+                            </Sel>
+                        ))}
+                    </>}
+                </div>
+            );
+        }
+
+        /* --- 2. LEDGER — classic serif ------------------------------------- */
+        function LedgerTemplate({ d, accent, vars, F }) {
+            const ctx = useContext(EditCtx);
+            const b = d.basics;
+            const H = (p) => <Head {...p} F={F} vars={vars} accent={accent} center />;
+            return (
+                <div style={{ fontFamily: F.body, color: '#292524', fontSize: 11, lineHeight: 1.5, padding: '44px 50px' }}>
+                    <Sel s={{ key: 'basics', list: 'basics' }} style={{ textAlign: 'center', borderBottom: '1px solid #d6d3d1', paddingBottom: 13 }}>
+                        <E block v={b.name} ph="Your Name" set={(d, v) => d.basics.name = v}
+                            style={{ fontFamily: F.display, fontSize: 27, fontWeight: 700, letterSpacing: '0.04em', color: '#1c1917' }} />
+                        <E block v={b.label} ph="Title" set={(d, v) => d.basics.label = v}
+                            style={{ fontSize: 12, fontStyle: 'italic', color: accent, marginTop: 2 }} />
+                        <ContactLine b={b} sep="   •   " style={{ fontSize: 10, color: '#57534e', marginTop: 6 }} />
+                    </Sel>
+                    {(ctx || b.summary) && <>
+                        <H t="Summary" n={1} />
+                        <E block firstLine v={b.summary} set={(d, v) => d.basics.summary = v} style={{ textAlign: 'center', maxWidth: 540, margin: '0 auto' }} />
+                    </>}
+                    {d.experience.length > 0 && <>
+                        <H t="Professional Experience" n={2} />
+                        {d.experience.map((e, i) => (
+                            <Sel key={i} s={{ key: 'experience:' + i, list: 'experience', i }} style={{ marginBottom: 11 }}>
+                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+                                    <E v={e.company} ph="Company" set={(d, v) => d.experience[i].company = v} style={{ fontWeight: 700, fontSize: 12 }} />
+                                    <div style={{ fontSize: 10, fontStyle: 'italic', color: '#78716c', whiteSpace: 'nowrap' }}>
+                                        <DateE v={e} get={d => d.experience[i]} />
+                                    </div>
+                                </div>
+                                <div style={{ fontStyle: 'italic', fontSize: 11 }}>
+                                    <E v={e.role} ph="Role" set={(d, v) => d.experience[i].role = v} />
+                                    {(ctx || e.location) && <> · <E v={e.location} ph="Location" set={(d, v) => d.experience[i].location = v} /></>}
+                                </div>
+                                <EB items={e.bullets} get={d => d.experience[i].bullets} />
+                            </Sel>
+                        ))}
+                    </>}
+                    {d.projects.length > 0 && <>
+                        <H t="Selected Projects" n={3} />
+                        {d.projects.map((p, i) => (
+                            <Sel key={i} s={{ key: 'projects:' + i, list: 'projects', i }} style={{ marginBottom: 7 }}>
+                                <E v={p.name} ph="Project" set={(d, v) => d.projects[i].name = v} style={{ fontWeight: 700 }} />
+                                {(ctx || p.link) && <span style={{ fontSize: 10, fontStyle: 'italic', color: '#78716c' }}> — <E v={p.link} ph="link" set={(d, v) => d.projects[i].link = v} /></span>}
+                                <E block v={p.description} set={(d, v) => d.projects[i].description = v} />
+                                <EB items={p.bullets} get={d => d.projects[i].bullets} />
+                            </Sel>
+                        ))}
+                    </>}
+                    {d.education.length > 0 && <>
+                        <H t="Education" n={4} />
+                        {d.education.map((e, i) => (
+                            <Sel key={i} s={{ key: 'education:' + i, list: 'education', i }} style={{ textAlign: 'center', marginBottom: 5 }}>
+                                <E v={e.degree} ph="Degree" set={(d, v) => d.education[i].degree = v} style={{ fontWeight: 700 }} />
+                                {(ctx || e.school) && <> — <E v={e.school} ph="School" set={(d, v) => d.education[i].school = v} /></>}
+                                <span style={{ fontSize: 10, fontStyle: 'italic', color: '#78716c' }}>  <DateE v={e} get={d => d.education[i]} /></span>
+                                <E block v={e.notes} set={(d, v) => d.education[i].notes = v} style={{ fontSize: 10, color: '#57534e' }} />
+                            </Sel>
+                        ))}
+                    </>}
+                    {d.skills.length > 0 && <>
+                        <H t="Skills" n={5} />
+                        <div style={{ textAlign: 'center' }}>
+                            {d.skills.map((s, i) => (
+                                <Sel key={i} s={{ key: 'skills:' + i, list: 'skills', i }} style={{ marginBottom: 3 }}>
+                                    <E v={s.group} ph="Group" set={(d, v) => d.skills[i].group = v} style={{ fontWeight: 700 }} />
+                                    {(ctx || s.group) && ': '}
+                                    <E v={cleanItems(s.items).join(', ')} set={(d, v) => d.skills[i].items = v.split(',')} />
+                                </Sel>
+                            ))}
+                        </div>
+                    </>}
+                    {d.extras.length > 0 && <>
+                        <H t="Honors & More" n={6} />
+                        <div style={{ textAlign: 'center' }}>
+                            {d.extras.map((x, i) => (
+                                <Sel key={i} s={{ key: 'extras:' + i, list: 'extras', i }} style={{ marginBottom: 3 }}>
+                                    <E v={x.title} ph="Title" set={(d, v) => d.extras[i].title = v} style={{ fontWeight: 700 }} />
+                                    {(ctx || x.detail) && <span style={{ color: '#57534e' }}> — <E v={x.detail} ph="Detail" set={(d, v) => d.extras[i].detail = v} /></span>}
+                                </Sel>
+                            ))}
+                        </div>
+                    </>}
+                </div>
+            );
+        }
+
+        /* --- 3. SPLIT — two-column sidebar ---------------------------------- */
+        function SplitTemplate({ d, accent, vars, F }) {
+            const ctx = useContext(EditCtx);
+            const b = d.basics;
+            const SideH = (p) => <Head {...p} F={F} vars={vars} accent={accent} size={8.5} tight />;
+            const MainH = (p) => <Head {...p} F={F} vars={vars} accent={accent} />;
+            return (
+                <div style={{ fontFamily: F.body, color: '#1e293b', fontSize: 10.5, lineHeight: 1.42, display: 'flex', flexDirection: 'column', minHeight: PAGE_H }}>
+                    {vars.title === 'band' && (
+                        <Sel s={{ key: 'basics', list: 'basics' }} style={{ padding: '24px 28px 15px', borderBottom: `2px solid ${accent}`, display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end' }}>
+                            <div>
+                                <E block v={b.name} ph="Your Name" set={(d, v) => d.basics.name = v}
+                                    style={{ fontFamily: F.display, fontSize: 24, fontWeight: 800, letterSpacing: '-0.02em', color: '#0f172a' }} />
+                                <E block v={b.label} ph="Title" set={(d, v) => d.basics.label = v}
+                                    style={{ fontSize: 11, fontWeight: 500, color: accent, marginTop: 2 }} />
+                            </div>
+                            <ContactLine b={b} stacked style={{ fontFamily: MONO, fontSize: 8.5, color: '#64748b', textAlign: 'right', lineHeight: 1.55 }} />
+                        </Sel>
+                    )}
+                    <div style={{ display: 'flex', flex: 1 }}>
+                    <div style={{ width: '30%', background: '#f1f5f9', padding: '32px 20px', boxSizing: 'border-box' }}>
+                        {vars.title !== 'band' && <Sel s={{ key: 'basics', list: 'basics' }}>
+                            <E block v={b.name} ph="Your Name" set={(d, v) => d.basics.name = v}
+                                style={{
+                                    fontFamily: F.display, fontWeight: 800, lineHeight: 1.15, color: '#0f172a',
+                                    fontSize: vars.title === 'poster' ? 27 : vars.title === 'quiet' ? 14 : 21,
+                                    letterSpacing: vars.title === 'quiet' ? '0.18em' : 'normal',
+                                    textTransform: vars.title === 'quiet' ? 'uppercase' : 'none'
+                                }} />
+                            <E block v={b.label} ph="Title" set={(d, v) => d.basics.label = v}
+                                style={{ fontSize: 10.5, fontWeight: 500, color: accent, marginTop: 4 }} />
+                            <ContactLine b={b} stacked style={{ fontFamily: MONO, fontSize: 8.5, color: '#64748b', lineHeight: 1.55, marginTop: 12, borderTop: '1px solid #e2e8f0', paddingTop: 10 }} />
+                        </Sel>}
+                        {d.skills.length > 0 && <>
+                            <SideH t="Skills" n={1} />
+                            {d.skills.map((s, i) => (
+                                <Sel key={i} s={{ key: 'skills:' + i, list: 'skills', i }} style={{ marginBottom: 7 }}>
+                                    <E block v={s.group} ph="Group" set={(d, v) => d.skills[i].group = v} style={{ fontWeight: 600, fontSize: 10, color: '#0f172a', marginBottom: 2 }} />
+                                    <E block v={cleanItems(s.items).join(' · ')} set={(d, v) => d.skills[i].items = v.split('·')} style={{ fontSize: 9.5, color: '#475569' }} />
+                                </Sel>
+                            ))}
+                        </>}
+                        {d.education.length > 0 && <>
+                            <SideH t="Education" n={2} />
+                            {d.education.map((e, i) => (
+                                <Sel key={i} s={{ key: 'education:' + i, list: 'education', i }} style={{ marginBottom: 7, fontSize: 9.5, color: '#475569' }}>
+                                    <E block v={e.degree} ph="Degree" set={(d, v) => d.education[i].degree = v} style={{ fontWeight: 600, fontSize: 10, color: '#0f172a' }} />
+                                    <E block v={e.school} ph="School" set={(d, v) => d.education[i].school = v} />
+                                    <div><DateE v={e} get={d => d.education[i]} /></div>
+                                    <E block v={e.notes} set={(d, v) => d.education[i].notes = v} />
+                                </Sel>
+                            ))}
+                        </>}
+                        {d.extras.length > 0 && <>
+                            <SideH t="Beyond" n={3} />
+                            {d.extras.map((x, i) => (
+                                <Sel key={i} s={{ key: 'extras:' + i, list: 'extras', i }} style={{ marginBottom: 5, fontSize: 9.5, color: '#475569' }}>
+                                    <E block v={x.title} ph="Title" set={(d, v) => d.extras[i].title = v} style={{ fontWeight: 600, color: '#0f172a' }} />
+                                    <E block v={x.detail} ph="Detail" set={(d, v) => d.extras[i].detail = v} />
+                                </Sel>
+                            ))}
+                        </>}
+                    </div>
+                    <div style={{ width: '70%', padding: '26px 28px 30px 24px', boxSizing: 'border-box' }}>
+                        {(ctx || b.summary) && <>
+                            <MainH t="Profile" n={1} />
+                            <E block firstLine v={b.summary} set={(d, v) => d.basics.summary = v} />
+                        </>}
+                        {d.experience.length > 0 && <>
+                            <MainH t="Experience" n={2} />
+                            {d.experience.map((e, i) => (
+                                <Sel key={i} s={{ key: 'experience:' + i, list: 'experience', i }} style={{ marginBottom: 10 }}>
+                                    <E block v={e.role} ph="Role" set={(d, v) => d.experience[i].role = v} style={{ fontWeight: 700, fontSize: 11.5, color: '#0f172a' }} />
+                                    <div style={{ fontSize: 10, color: accent, fontWeight: 500 }}>
+                                        <E v={e.company} ph="Company" set={(d, v) => d.experience[i].company = v} />
+                                        {(ctx || e.location) && <> · <E v={e.location} ph="Location" set={(d, v) => d.experience[i].location = v} /></>}
+                                        <span style={{ color: '#94a3b8', fontWeight: 400 }}>  <DateE v={e} get={d => d.experience[i]} /></span>
+                                    </div>
+                                    <EB items={e.bullets} get={d => d.experience[i].bullets} />
+                                </Sel>
+                            ))}
+                        </>}
+                        {d.projects.length > 0 && <>
+                            <MainH t="Projects" n={3} />
+                            {d.projects.map((p, i) => (
+                                <Sel key={i} s={{ key: 'projects:' + i, list: 'projects', i }} style={{ marginBottom: 8 }}>
+                                    <E v={p.name} ph="Project" set={(d, v) => d.projects[i].name = v} style={{ fontWeight: 700, fontSize: 11, color: '#0f172a' }} />
+                                    {(ctx || p.link) && <E v={p.link} ph="link" set={(d, v) => d.projects[i].link = v} style={{ fontSize: 9.5, color: accent, marginLeft: 8 }} />}
+                                    <E block v={p.description} set={(d, v) => d.projects[i].description = v} />
+                                    <EB items={p.bullets} get={d => d.projects[i].bullets} />
+                                </Sel>
+                            ))}
+                        </>}
+                    </div>
+                    </div>
+                </div>
+            );
+        }
+        /* --- 4. MARQUEE — bold header band ---------------------------------- */
+        function MarqueeTemplate({ d, accent, vars, F }) {
+            const ctx = useContext(EditCtx);
+            const b = d.basics;
+            const H = (p) => <Head {...p} F={F} vars={vars} accent={accent} />;
+            return (
+                <div style={{ fontFamily: F.body, color: '#1e293b', fontSize: 11, lineHeight: 1.45 }}>
+                    <Sel s={{ key: 'basics', list: 'basics' }} style={{ background: accent, color: '#fff', padding: '34px 46px 26px' }}>
+                        <E block v={b.name} ph="Your Name" set={(d, v) => d.basics.name = v}
+                            style={{ fontFamily: F.display, fontSize: 30, fontWeight: 800, letterSpacing: '-0.02em', lineHeight: 1.1 }} />
+                        <E block v={b.label} ph="Title" set={(d, v) => d.basics.label = v}
+                            style={{ fontSize: 12.5, fontWeight: 500, opacity: 0.9, marginTop: 4 }} />
+                        <ContactLine b={b} style={{ fontSize: 10, opacity: 0.85, marginTop: 9 }} />
+                        {(ctx || b.summary) && <E block firstLine v={b.summary} set={(d, v) => d.basics.summary = v}
+                            style={{ fontSize: 11, opacity: 0.95, marginTop: 12, maxWidth: 560, borderTop: '1px solid rgba(255,255,255,0.3)', paddingTop: 11 }} />}
+                    </Sel>
+                    <div style={{ padding: '6px 46px 40px' }}>
+                        {d.experience.length > 0 && <>
+                            <H t="Experience" n={1} />
+                            {d.experience.map((e, i) => (
+                                <Sel key={i} s={{ key: 'experience:' + i, list: 'experience', i }} style={{ marginBottom: 11 }}>
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+                                        <E v={e.role} ph="Role" set={(d, v) => d.experience[i].role = v} style={{ fontWeight: 700, fontSize: 12, color: '#0f172a' }} />
+                                        <div style={{ fontSize: 9.5, fontWeight: 600, color: accent, whiteSpace: 'nowrap', marginLeft: 12 }}>
+                                            <DateE v={e} get={d => d.experience[i]} />
+                                        </div>
+                                    </div>
+                                    <div style={{ fontSize: 10.5, color: '#64748b', fontWeight: 500 }}>
+                                        <E v={e.company} ph="Company" set={(d, v) => d.experience[i].company = v} />
+                                        {(ctx || e.location) && <> · <E v={e.location} ph="Location" set={(d, v) => d.experience[i].location = v} /></>}
+                                    </div>
+                                    <EB items={e.bullets} get={d => d.experience[i].bullets} />
+                                </Sel>
+                            ))}
+                        </>}
+                        {d.projects.length > 0 && <>
+                            <H t="Projects" n={2} />
+                            {d.projects.map((p, i) => (
+                                <Sel key={i} s={{ key: 'projects:' + i, list: 'projects', i }} style={{ marginBottom: 8 }}>
+                                    <E v={p.name} ph="Project" set={(d, v) => d.projects[i].name = v} style={{ fontWeight: 700, fontSize: 11.5, color: '#0f172a' }} />
+                                    {(ctx || p.link) && <E v={p.link} ph="link" set={(d, v) => d.projects[i].link = v} style={{ fontSize: 9.5, color: accent, marginLeft: 8 }} />}
+                                    <E block v={p.description} set={(d, v) => d.projects[i].description = v} />
+                                    <EB items={p.bullets} get={d => d.projects[i].bullets} />
+                                </Sel>
+                            ))}
+                        </>}
+                        <div style={{ display: 'flex', gap: 36 }}>
+                            {d.education.length > 0 && <div style={{ flex: 1 }}>
+                                <H t="Education" n={3} />
+                                {d.education.map((e, i) => (
+                                    <Sel key={i} s={{ key: 'education:' + i, list: 'education', i }} style={{ marginBottom: 5 }}>
+                                        <E block v={e.degree} ph="Degree" set={(d, v) => d.education[i].degree = v} style={{ fontWeight: 600, color: '#0f172a' }} />
+                                        <div style={{ fontSize: 10, color: '#64748b' }}>
+                                            <E v={e.school} ph="School" set={(d, v) => d.education[i].school = v} />{(ctx || e.school) && ' · '}<DateE v={e} get={d => d.education[i]} />
+                                        </div>
+                                        <E block v={e.notes} set={(d, v) => d.education[i].notes = v} style={{ fontSize: 10, color: '#64748b' }} />
+                                    </Sel>
+                                ))}
+                            </div>}
+                            {d.skills.length > 0 && <div style={{ flex: 1 }}>
+                                <H t="Skills" n={4} />
+                                {d.skills.map((s, i) => (
+                                    <Sel key={i} s={{ key: 'skills:' + i, list: 'skills', i }} style={{ marginBottom: 4 }}>
+                                        <E v={s.group} ph="Group" set={(d, v) => d.skills[i].group = v} style={{ fontWeight: 600, color: '#0f172a' }} />
+                                        {(ctx || s.group) && ': '}
+                                        <E v={cleanItems(s.items).join(', ')} set={(d, v) => d.skills[i].items = v.split(',')} />
+                                    </Sel>
+                                ))}
+                            </div>}
+                        </div>
+                        {d.extras.length > 0 && <>
+                            <H t="Beyond" n={5} />
+                            {d.extras.map((x, i) => (
+                                <Sel key={i} s={{ key: 'extras:' + i, list: 'extras', i }} style={{ marginBottom: 3 }}>
+                                    <E v={x.title} ph="Title" set={(d, v) => d.extras[i].title = v} style={{ fontWeight: 600, color: '#0f172a' }} />
+                                    {(ctx || x.detail) && <span style={{ color: '#64748b' }}> — <E v={x.detail} ph="Detail" set={(d, v) => d.extras[i].detail = v} /></span>}
+                                </Sel>
+                            ))}
+                        </>}
+                    </div>
+                </div>
+            );
+        }
+
+        /* --- 5. MONO — compact technical ------------------------------------ */
+        function MonoTemplate({ d, accent, vars, F }) {
+            const ctx = useContext(EditCtx);
+            const b = d.basics;
+            const H = (p) => <Head {...p} F={F} vars={vars} accent={accent} size={9.5} tight />;
+            return (
+                <div style={{ fontFamily: F.body, color: '#334155', fontSize: 10, lineHeight: 1.4, padding: '38px 42px' }}>
+                    <Sel s={{ key: 'basics', list: 'basics' }} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', borderBottom: `2px solid ${accent}`, paddingBottom: 10 }}>
+                        <div>
+                            <E block v={b.name} ph="Your Name" set={(d, v) => d.basics.name = v}
+                                style={{ fontFamily: MONO, fontSize: 21, fontWeight: 700, color: '#0f172a', letterSpacing: '-0.02em' }} />
+                            <E block v={b.label} ph="Title" set={(d, v) => d.basics.label = v}
+                                style={{ fontFamily: MONO, fontSize: 10, color: accent }} />
+                        </div>
+                        <ContactLine b={b} stacked style={{ fontFamily: MONO, fontSize: 8.5, color: '#64748b', textAlign: 'right' }} />
+                    </Sel>
+                    {(ctx || b.summary) && <>
+                        <H t="profile" n={1} />
+                        <E block firstLine v={b.summary} set={(d, v) => d.basics.summary = v} />
+                    </>}
+                    {d.experience.length > 0 && <>
+                        <H t="experience" n={2} />
+                        {d.experience.map((e, i) => (
+                            <Sel key={i} s={{ key: 'experience:' + i, list: 'experience', i }} style={{ marginBottom: 9 }}>
+                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+                                    <div style={{ fontWeight: 700, fontSize: 11, color: '#0f172a' }}>
+                                        <E v={e.role} ph="Role" set={(d, v) => d.experience[i].role = v} />
+                                        {(ctx || e.company) && <span style={{ fontWeight: 400, color: '#64748b' }}> @ <E v={e.company} ph="Company" set={(d, v) => d.experience[i].company = v} /></span>}
+                                    </div>
+                                    <div style={{ fontFamily: MONO, fontSize: 8.5, color: '#94a3b8', whiteSpace: 'nowrap', marginLeft: 12 }}>
+                                        <DateE v={e} get={d => d.experience[i]} />
+                                    </div>
+                                </div>
+                                <EB items={e.bullets} get={d => d.experience[i].bullets} style={{ paddingLeft: 14 }} />
+                            </Sel>
+                        ))}
+                    </>}
+                    {d.projects.length > 0 && <>
+                        <H t="projects" n={3} />
+                        {d.projects.map((p, i) => (
+                            <Sel key={i} s={{ key: 'projects:' + i, list: 'projects', i }} style={{ marginBottom: 7 }}>
+                                <E v={p.name} ph="Project" set={(d, v) => d.projects[i].name = v} style={{ fontWeight: 700, fontSize: 10.5, color: '#0f172a' }} />
+                                {(ctx || p.link) && <E v={p.link} ph="link" set={(d, v) => d.projects[i].link = v} style={{ fontFamily: MONO, fontSize: 8.5, color: accent, marginLeft: 8 }} />}
+                                <E block v={p.description} set={(d, v) => d.projects[i].description = v} />
+                                <EB items={p.bullets} get={d => d.projects[i].bullets} style={{ paddingLeft: 14 }} />
+                            </Sel>
+                        ))}
+                    </>}
+                    <div style={{ display: 'flex', gap: 28 }}>
+                        {d.skills.length > 0 && <div style={{ flex: 1.2 }}>
+                            <H t="skills" n={4} />
+                            {d.skills.map((s, i) => (
+                                <Sel key={i} s={{ key: 'skills:' + i, list: 'skills', i }} style={{ marginBottom: 3 }}>
+                                    <E v={s.group} ph="Group" set={(d, v) => d.skills[i].group = v} style={{ fontFamily: MONO, fontSize: 9, fontWeight: 700, color: '#0f172a' }} />
+                                    {(ctx || s.group) && ': '}
+                                    <E v={cleanItems(s.items).join(', ')} set={(d, v) => d.skills[i].items = v.split(',')} />
+                                </Sel>
+                            ))}
+                        </div>}
+                        {d.education.length > 0 && <div style={{ flex: 1 }}>
+                            <H t="education" n={5} />
+                            {d.education.map((e, i) => (
+                                <Sel key={i} s={{ key: 'education:' + i, list: 'education', i }} style={{ marginBottom: 4 }}>
+                                    <E block v={e.degree} ph="Degree" set={(d, v) => d.education[i].degree = v} style={{ fontWeight: 600, color: '#0f172a', fontSize: 10 }} />
+                                    <div style={{ fontSize: 9, color: '#64748b' }}>
+                                        <E v={e.school} ph="School" set={(d, v) => d.education[i].school = v} />{(ctx || e.school) && ' · '}<DateE v={e} get={d => d.education[i]} />
+                                    </div>
+                                </Sel>
+                            ))}
+                        </div>}
+                    </div>
+                    {d.extras.length > 0 && <>
+                        <H t="etc" n={6} />
+                        {d.extras.map((x, i) => (
+                            <Sel key={i} s={{ key: 'extras:' + i, list: 'extras', i }} style={{ marginBottom: 2 }}>
+                                <E v={x.title} ph="Title" set={(d, v) => d.extras[i].title = v} style={{ fontWeight: 600, color: '#0f172a' }} />
+                                {(ctx || x.detail) && <span style={{ color: '#64748b' }}> — <E v={x.detail} ph="Detail" set={(d, v) => d.extras[i].detail = v} /></span>}
+                            </Sel>
+                        ))}
+                    </>}
+                </div>
+            );
+        }
+
+        const TEMPLATES = [
+            { id: 'signal', name: 'Signal', desc: 'Modern minimal — clean rules, quiet accent', comp: SignalTemplate },
+            { id: 'ledger', name: 'Ledger', desc: 'Classic serif — traditional & centered', comp: LedgerTemplate },
+            { id: 'split', name: 'Split', desc: 'Two-column — sidebar for skills & contact', comp: SplitTemplate },
+            { id: 'marquee', name: 'Marquee', desc: 'Bold color band — statement-forward', comp: MarqueeTemplate },
+            { id: 'mono', name: 'Mono', desc: 'Compact technical — monospace details', comp: MonoTemplate },
+        ];
+
+        const ACCENTS = ['#334155', '#2563eb', '#0f766e', '#6d28d9', '#b91c1c', '#b45309'];
+        const SCALES = [{ label: 'S', v: 0.92 }, { label: 'M', v: 1 }, { label: 'L', v: 1.08 }];
+
+        /* True content height at a given scale.
+           Templates floor themselves with minHeight (so the Split sidebar fills the
+           page), which makes the live DOM useless for measuring. So: clone the paper
+           offscreen at the target width, strip the floors, and measure that. */
+        function measureContent(s) {
+            const src = document.querySelector('#print-area > div');
+            if (!src) return null;
+            const clone = src.cloneNode(true);
+            Object.assign(clone.style, {
+                position: 'absolute', left: '-10000px', top: '0',
+                zoom: 1, width: (PAPER_W / s) + 'px', minHeight: '0', height: 'auto'
+            });
+            clone.querySelectorAll('.no-print').forEach(n => n.remove());
+            const root = clone.firstElementChild;
+            if (root) { root.style.minHeight = '0'; root.style.height = 'auto'; }
+            document.body.appendChild(clone);
+            const h = clone.scrollHeight * s;
+            clone.remove();
+            return Math.round(h);
+        }
+
+        /* Largest scale (coarse steps, high → low) whose content still fits a page. */
+        function bestFitScale() {
+            for (let s = 1.30; s >= 0.70; s -= 0.01) {
+                const v = +s.toFixed(2);
+                const h = measureContent(v);
+                if (h != null && h <= PAGE_H) return v;
+            }
+            return 0.70;
+        }
+
+        /* Reference library — real places to pull from, none of them resumes.
+           Each carries a starting-point mapping onto the variables. */
+        const REFS = [
+            {
+                name: 'Müller-Brockmann posters', url: 'https://en.wikipedia.org/wiki/Josef_M%C3%BCller-Brockmann',
+                steal: 'Oversized index numerals and hard grid alignment from the Swiss concert posters.',
+                does: 'Big poster-size name, numbered section headings (01, 02…), headings printed as solid color blocks.',
+                vars: { title: 'poster', voice: 'grotesk', marks: 'index', field: 'none', ink: 'block', stamp: 'none' }
+            },
+            {
+                name: 'Saul Bass — Anatomy of a Murder titles', url: 'https://www.artofthetitle.com/title/anatomy-of-a-murder/',
+                steal: 'The name treated as a film title card, and a credit roll at the foot.',
+                does: 'Your name goes huge like a title card, headings get a marker-highlight swipe, and a "written, produced & directed by [your name]" credit line prints at the page foot.',
+                vars: { title: 'poster', voice: 'grotesk', marks: 'line', field: 'none', ink: 'marker', stamp: 'credits' }
+            },
+            {
+                name: 'NASA Graphics Standards Manual', url: 'https://standardsmanual.com/products/nasa-graphics-standards-manual',
+                steal: 'Engineering-document calm: metadata blocks, restrained type, everything labeled.',
+                does: 'Monospace headings printed as [ BRACKETED TAGS ], your name set small and wide-tracked, and a DOC · REV · FMT spec block stamped top-right.',
+                vars: { title: 'quiet', voice: 'terminal', marks: 'tag', field: 'none', ink: 'hairline', stamp: 'spec' }
+            },
+            {
+                name: 'Field Notes memo books', url: 'https://fieldnotesbrand.com/',
+                steal: 'The surveyor aesthetic: registration marks, coordinates, an official-looking seal.',
+                does: 'Serif voice, topographic contour texture on the paper, accent tick marks in the corners, your actual SLC coordinates bottom-left, and a studio seal bottom-right.',
+                vars: { title: 'stack', voice: 'editorial', marks: 'line', field: 'topo', ink: 'ticks', stamp: 'seal' }
+            },
+            {
+                name: 'Blue Note album typography', url: 'https://fontsinuse.com/uses/126/blue-note-records-album-covers',
+                steal: 'Reid Miles cover type: bold grotesk, tracklist-style section tabs, block-color hits.',
+                does: 'Full-width band header (name left, contact right), tab-dash section markers, headings as solid color chips, credits line at the foot.',
+                vars: { title: 'band', voice: 'grotesk', marks: 'tab', field: 'none', ink: 'block', stamp: 'credits' }
+            },
+        ];
+        const refSets = r => Object.entries(r.vars).filter(([k, v]) => v !== DEFAULT_VARS[k]).map(([k, v]) => k + ':' + v).join(' · ') || 'baseline';
+
+        /* ============================================================
+           Properties-pane building blocks
+        ============================================================ */
+
+        const inputCls = "w-full bg-slate-900/60 border border-slate-700/60 rounded-md px-2.5 py-1.5 text-sm text-slate-200 placeholder-slate-600 focus:outline-none focus:border-blue-500/60";
+
+        const Field = ({ label, value, onChange, placeholder }) => (
+            <label className="block">
+                <span className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold">{label}</span>
+                <input className={inputCls + " mt-1"} value={value} placeholder={placeholder || ''} onChange={e => onChange(e.target.value)} />
+            </label>
+        );
+
+        const Area = ({ label, value, onChange, rows }) => (
+            <label className="block">
+                <span className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold">{label}</span>
+                <textarea className={inputCls + " mt-1 resize-y"} rows={rows || 3} value={value} onChange={e => onChange(e.target.value)} />
+            </label>
+        );
+
+        const SmallBtn = ({ onClick, children, danger, title }) => (
+            <button title={title} onClick={onClick}
+                className={"px-1.5 py-0.5 rounded text-xs border transition-colors " + (danger
+                    ? "border-red-900/60 text-red-400 hover:bg-red-950/60"
+                    : "border-slate-700 text-slate-400 hover:bg-slate-800 hover:text-slate-200")}>
+                {children}
+            </button>
+        );
+
+        const Panel = ({ title, children, defaultOpen = true }) => {
+            const [open, setOpen] = useState(defaultOpen);
+            return (
+                <div className="border-b border-white/5">
+                    <div className="flex items-center justify-between px-3 py-2 cursor-pointer select-none hover:bg-white/5"
+                        onClick={() => setOpen(o => !o)}>
+                        <div className="text-[10px] font-bold uppercase tracking-widest text-slate-400">{title}</div>
+                        <span className="text-slate-600 text-xs">{open ? '▾' : '▸'}</span>
+                    </div>
+                    {open && <div className="px-3 pb-3 space-y-2">{children}</div>}
+                </div>
+            );
+        };
+
+        const VarRow = ({ label, hint, value, opts, onChange }) => (
+            <div className="flex items-center justify-between gap-2 py-0.5" title={hint}>
+                <span className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold w-12 shrink-0">{label}</span>
+                <div className="flex flex-wrap gap-1 justify-end">
+                    {opts.map(o => (
+                        <button key={o.v} onClick={() => onChange(o.v)}
+                            className={"px-1.5 py-0.5 rounded text-[10px] font-mono transition-colors " + (value === o.v
+                                ? "bg-blue-600 text-white" : "text-slate-400 hover:bg-slate-800 border border-slate-800")}>
+                            {o.label}
+                        </button>
+                    ))}
+                </div>
+            </div>
+        );
+        /* ============================================================
+           Selection panel — Adobe-style contextual properties
+        ============================================================ */
+
+        const STRUCT = [
+            { list: 'experience', label: 'Experience', title: e => e.role || e.company || 'Untitled role', make: () => ({ company: 'Company', role: 'New Role', location: '', start: 'Jan 2020', end: 'Present', bullets: ['New bullet'] }) },
+            { list: 'projects', label: 'Projects', title: p => p.name || 'Untitled project', make: () => ({ name: 'New Project', link: '', description: 'One-line description.', bullets: [] }) },
+            { list: 'education', label: 'Education', title: e => e.degree || e.school || 'Untitled', make: () => ({ school: 'School', degree: 'Degree', location: '', start: '', end: '', notes: '' }) },
+            { list: 'skills', label: 'Skills', title: s => s.group || 'Untitled group', make: () => ({ group: 'New Group', items: ['skill one', 'skill two'] }) },
+            { list: 'extras', label: 'Beyond', title: x => x.title || 'Untitled', make: () => ({ title: 'New Item', detail: '' }) },
+        ];
+
+        function SelectionPanel({ sel, data, upd, setSel }) {
+            if (!sel) return (
+                <div className="text-[11px] text-slate-500 leading-relaxed py-1">
+                    Click any element on the résumé to inspect it here. Type directly on the
+                    page for quick text edits — this panel is for full fields, reordering,
+                    and anything currently hidden because it's empty.
+                </div>
+            );
+
+            if (sel.list === 'basics') {
+                const b = data.basics;
+                return (
+                    <div className="space-y-2">
+                        <div className="text-[10px] font-mono text-blue-400">IDENTITY</div>
+                        <div className="grid grid-cols-2 gap-2">
+                            <Field label="Name" value={b.name} onChange={v => upd(d => d.basics.name = v)} />
+                            <Field label="Title" value={b.label} onChange={v => upd(d => d.basics.label = v)} />
+                            <Field label="Email" value={b.email} onChange={v => upd(d => d.basics.email = v)} />
+                            <Field label="Phone" value={b.phone} onChange={v => upd(d => d.basics.phone = v)} />
+                            <Field label="Location" value={b.location} onChange={v => upd(d => d.basics.location = v)} />
+                            <Field label="Website" value={b.website} onChange={v => upd(d => d.basics.website = v)} />
+                        </div>
+                        <Area label="Summary" rows={4} value={b.summary} onChange={v => upd(d => d.basics.summary = v)} />
+                        {b.links.map((l, i) => (
+                            <div key={i} className="grid grid-cols-[1fr_1.4fr_auto] gap-2 items-end">
+                                <Field label="Label" value={l.label} onChange={v => upd(d => d.basics.links[i].label = v)} />
+                                <Field label="URL" value={l.url} onChange={v => upd(d => d.basics.links[i].url = v)} />
+                                <SmallBtn danger title="Remove link" onClick={() => upd(d => d.basics.links.splice(i, 1))}>✕</SmallBtn>
+                            </div>
+                        ))}
+                        <SmallBtn onClick={() => upd(d => d.basics.links.push({ label: 'Link', url: '' }))}>+ Add link</SmallBtn>
+                    </div>
+                );
+            }
+
+            const def = STRUCT.find(s => s.list === sel.list);
+            const list = data[sel.list];
+            const i = sel.i;
+            const entry = list && list[i];
+            if (!def || !entry) return <div className="text-[11px] text-slate-500 py-1">Selection no longer exists.</div>;
+
+            const move = dir => upd(d => {
+                const a = d[sel.list]; const j = i + dir;
+                if (j < 0 || j >= a.length) return;
+                [a[i], a[j]] = [a[j], a[i]];
+            }) || setSel({ ...sel, i: Math.min(Math.max(i + dir, 0), list.length - 1), key: sel.list + ':' + Math.min(Math.max(i + dir, 0), list.length - 1) });
+            const del = () => { upd(d => d[sel.list].splice(i, 1)); setSel(null); };
+
+            return (
+                <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                        <div className="text-[10px] font-mono text-blue-400">{def.label.toUpperCase()} · {i + 1}/{list.length}</div>
+                        <div className="flex gap-1">
+                            <SmallBtn title="Move up" onClick={() => move(-1)}>↑</SmallBtn>
+                            <SmallBtn title="Move down" onClick={() => move(1)}>↓</SmallBtn>
+                            <SmallBtn danger title="Delete entry" onClick={del}>✕</SmallBtn>
+                        </div>
+                    </div>
+                    {sel.list === 'experience' && <>
+                        <div className="grid grid-cols-2 gap-2">
+                            <Field label="Role" value={entry.role} onChange={v => upd(d => d.experience[i].role = v)} />
+                            <Field label="Company" value={entry.company} onChange={v => upd(d => d.experience[i].company = v)} />
+                            <Field label="Start" value={entry.start} onChange={v => upd(d => d.experience[i].start = v)} />
+                            <Field label="End" value={entry.end} onChange={v => upd(d => d.experience[i].end = v)} />
+                        </div>
+                        <Field label="Location" value={entry.location} onChange={v => upd(d => d.experience[i].location = v)} />
+                        <Area label="Bullets — one per line" rows={5} value={entry.bullets.join('\n')}
+                            onChange={v => upd(d => d.experience[i].bullets = v.split('\n'))} />
+                    </>}
+                    {sel.list === 'projects' && <>
+                        <div className="grid grid-cols-2 gap-2">
+                            <Field label="Name" value={entry.name} onChange={v => upd(d => d.projects[i].name = v)} />
+                            <Field label="Link" value={entry.link} onChange={v => upd(d => d.projects[i].link = v)} />
+                        </div>
+                        <Area label="Description" rows={2} value={entry.description} onChange={v => upd(d => d.projects[i].description = v)} />
+                        <Area label="Bullets — one per line" rows={3} value={entry.bullets.join('\n')}
+                            onChange={v => upd(d => d.projects[i].bullets = v.split('\n'))} />
+                    </>}
+                    {sel.list === 'education' && <>
+                        <div className="grid grid-cols-2 gap-2">
+                            <Field label="Degree" value={entry.degree} onChange={v => upd(d => d.education[i].degree = v)} />
+                            <Field label="School" value={entry.school} onChange={v => upd(d => d.education[i].school = v)} />
+                            <Field label="Start" value={entry.start} onChange={v => upd(d => d.education[i].start = v)} />
+                            <Field label="End" value={entry.end} onChange={v => upd(d => d.education[i].end = v)} />
+                        </div>
+                        <Field label="Notes" value={entry.notes} onChange={v => upd(d => d.education[i].notes = v)} />
+                    </>}
+                    {sel.list === 'skills' && <>
+                        <Field label="Group" value={entry.group} onChange={v => upd(d => d.skills[i].group = v)} />
+                        <Field label="Items — comma separated" value={entry.items.join(', ')}
+                            onChange={v => upd(d => d.skills[i].items = v.split(','))} />
+                    </>}
+                    {sel.list === 'extras' && <>
+                        <Field label="Title" value={entry.title} onChange={v => upd(d => d.extras[i].title = v)} />
+                        <Field label="Detail" value={entry.detail} onChange={v => upd(d => d.extras[i].detail = v)} />
+                    </>}
+                </div>
+            );
+        }
+
+        function StructurePanel({ data, upd, sel, setSel }) {
+            return (
+                <div className="space-y-2">
+                    {STRUCT.map(def => (
+                        <div key={def.list}>
+                            <div className="flex items-center justify-between mb-1">
+                                <span className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold">{def.label}</span>
+                                <SmallBtn title={"Add " + def.label} onClick={() => {
+                                    upd(d => d[def.list].unshift(def.make()));
+                                    setSel({ key: def.list + ':0', list: def.list, i: 0 });
+                                }}>+ Add</SmallBtn>
+                            </div>
+                            {data[def.list].map((e, i) => {
+                                const key = def.list + ':' + i;
+                                const active = sel && sel.key === key;
+                                return (
+                                    <div key={i} onClick={() => setSel({ key, list: def.list, i })}
+                                        className={"px-2 py-1 rounded text-[11px] truncate cursor-pointer " + (active
+                                            ? "bg-blue-600/20 text-blue-300" : "text-slate-400 hover:bg-slate-800")}>
+                                        {def.title(e)}
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    ))}
+                </div>
+            );
+        }
+
+        /* ============================================================
+           App
+        ============================================================ */
+
+        function loadSaved() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEY);
+                if (!raw) return null;
+                const parsed = JSON.parse(raw);
+                /* v1 shipped with placeholder sample content — silently upgrade those
+                   saves to the real dossier-based default. */
+                if (parsed.data && parsed.data.basics && /placeholder content/i.test(parsed.data.basics.summary || '')) return null;
+                return {
+                    ...parsed, data: normalizeData(parsed.data), vars: normVars(parsed.vars),
+                    versions: Array.isArray(parsed.versions) && parsed.versions.length
+                        ? parsed.versions.map(v => ({ id: str(v.id), name: str(v.name), data: normalizeData(v.data), design: v.design, opportunity: v.opportunity ? str(v.opportunity) : '' }))
+                        : null
+                };
+            } catch (e) { return null; }
+        }
+
+        const SAMPLE_BUILD = () => ({
+            id: 'sample', name: 'Sample résumé', opportunity: 'Getting started',
+            data: normalizeData(SAMPLE_DATA),
+            design: { template: 'split', accent: '#2563eb', scale: 1, vars: { ...DEFAULT_VARS } }
+        });
+
+        /* ============================================================
+           Onboarding — guided intake tuned for people who know their
+           work cold but over-explain it. Every free-text field nudges
+           toward one line, a verb, and a number.
+        ============================================================ */
+
+        async function extractPdfText(file) {
+            const lib = window.pdfjsLib;
+            if (!lib) throw new Error('PDF reader not loaded — try again in a moment.');
+            lib.GlobalWorkerOptions.workerSrc = 'https://unpkg.com/pdfjs-dist@3.11.174/build/pdf.worker.min.js';
+            const buf = await file.arrayBuffer();
+            const pdf = await lib.getDocument({ data: buf }).promise;
+            let text = '';
+            for (let i = 1; i <= pdf.numPages; i++) {
+                const page = await pdf.getPage(i);
+                const content = await page.getTextContent();
+                text += content.items.map(it => it.str).join(' ') + '\n';
+            }
+            return text.trim();
+        }
+
+        const Hint = ({ children }) => <div className="text-[10px] text-slate-500 mt-1">{children}</div>;
+        const LineCount = ({ text, cap }) => {
+            const n = text.split('\n').filter(x => x.trim()).length;
+            return <span className={"text-[10px] font-mono " + (n > cap ? 'text-amber-400' : 'text-slate-600')}>{n}/{cap} lines</span>;
+        };
+
+        function OnboardingView({ onComplete, onExit, notify }) {
+            const [mode, setMode] = useState(null);       // 'pdf' | 'guided' | 'sample'
+            const [step, setStep] = useState('welcome');
+            const [raw, setRaw] = useState('');
+            const [parsing, setParsing] = useState(false);
+            const [d, setD] = useState(() => JSON.parse(JSON.stringify(BLANK_DATA)));
+            const fileRef = useRef(null);
+
+            const upd = (fn) => setD(prev => { const c = JSON.parse(JSON.stringify(prev)); fn(c); return c; });
+
+            const handlePdf = async (file) => {
+                if (!file) return;
+                setParsing(true);
+                try {
+                    const text = await extractPdfText(file);
+                    setRaw(text);
+                    /* light auto-fill: email + phone are safely regex-able */
+                    const email = (text.match(/[\w.+-]+@[\w-]+\.[\w.-]+/) || [])[0] || '';
+                    const phone = (text.match(/(\+?\d[\d\s().-]{7,}\d)/) || [])[0] || '';
+                    upd(x => { if (email) x.basics.email = email; if (phone) x.basics.phone = phone.trim(); });
+                    setStep('basics');
+                } catch (e) {
+                    notify('Couldn\'t read that PDF: ' + e.message, true);
+                } finally { setParsing(false); }
+            };
+
+            const STEPS = ['basics', 'experience', 'education', 'skills', 'extras', 'done'];
+            const stepIdx = STEPS.indexOf(step);
+            const go = (s) => setStep(s);
+            const next = () => go(STEPS[Math.min(STEPS.length - 1, stepIdx + 1)]);
+            const back = () => stepIdx <= 0 ? go(mode === 'pdf' ? 'pdf' : 'welcome') : go(STEPS[stepIdx - 1]);
+
+            const finish = () => { onComplete(normalizeData(d)); };
+
+            const Shell = ({ children, title, sub }) => (
+                <div className="w-[680px] max-w-full">
+                    {stepIdx >= 0 && (
+                        <div className="flex items-center gap-1.5 mb-5">
+                            {STEPS.slice(0, 5).map((s, i) => (
+                                <div key={s} className={"h-1 flex-1 rounded-full " + (i <= stepIdx ? 'bg-blue-500' : 'bg-slate-700')} />
+                            ))}
+                        </div>
+                    )}
+                    <h2 className="text-2xl font-extrabold tracking-tight">{title}</h2>
+                    {sub && <p className="text-sm text-slate-400 mt-1.5 leading-relaxed">{sub}</p>}
+                    <div className="mt-5 space-y-4">{children}</div>
+                </div>
+            );
+
+            const NavRow = ({ onNext, nextLabel, canBack = true }) => (
+                <div className="flex items-center gap-2 pt-2">
+                    {canBack && <button onClick={back} className="px-4 py-2 rounded-lg text-xs font-semibold border border-slate-700 text-slate-400 hover:bg-slate-800">← Back</button>}
+                    {raw && <button onClick={() => setStep('raw')} className="px-3 py-2 rounded-lg text-[11px] text-slate-500 hover:text-slate-300" title="Peek at the text pulled from your PDF">reference text</button>}
+                    <div className="flex-1" />
+                    <button onClick={onNext} className="px-5 py-2 rounded-lg text-xs font-bold bg-blue-600 hover:bg-blue-500 text-white transition-colors">{nextLabel || 'Continue →'}</button>
+                </div>
+            );
+
+            let body;
+            if (step === 'welcome') {
+                const choices = [
+                    { m: 'pdf', t: 'Start from my\nexisting résumé', s: 'Upload a PDF. We pull the text so you\'re not retyping, then tighten it together.' },
+                    { m: 'guided', t: 'Answer questions\nfrom scratch', s: 'A short guided intake. Facts first — dates, places — then the good stuff.' },
+                    { m: 'sample', t: 'Explore with\na sample first', s: 'Poke around the templates and the Studio. Onboard whenever you\'re ready.' },
+                ];
+                body = (
+                    <div className="w-full max-w-[1080px] px-4 float-in">
+                        <div className="max-w-[760px]">
+                            <div className="eyebrow mb-6">Résumé Engine — 001 / Intake</div>
+                            <h1 className="font-display font-bold leading-[0.92]" style={{ fontSize: 'clamp(48px, 8vw, 108px)' }}>
+                                Say it<br /><span style={{ color: 'var(--accent)' }}>straight.</span>
+                            </h1>
+                            <p className="text-lg text-[color:var(--ink-dim)] mt-8 max-w-xl leading-relaxed">
+                                A résumé builder for people who know their work cold but tend to
+                                over-explain it. We keep you to one line, one verb, one number —
+                                at a time.
+                            </p>
+                        </div>
+
+                        <div className="grid md:grid-cols-3 gap-4 mt-14">
+                            {choices.map((o, i) => (
+                                <button key={o.m} onClick={() => {
+                                    setMode(o.m);
+                                    if (o.m === 'pdf') setStep('pdf');
+                                    else if (o.m === 'sample') { onExit('sample'); }
+                                    else setStep('basics');
+                                }} className="tpl-card glass-panel rounded-[var(--radius)] p-6 text-left group relative overflow-hidden"
+                                    style={{ minHeight: 210, animationDelay: (i * 0.06) + 's' }}>
+                                    <div className="font-mono text-[40px] font-light leading-none text-[color:var(--ink-faint)] group-hover:text-[color:var(--accent)] transition-colors">
+                                        {String(i + 1).padStart(2, '0')}
+                                    </div>
+                                    <div className="font-display text-2xl font-semibold mt-8 whitespace-pre-line leading-tight">{o.t}</div>
+                                    <div className="text-[13px] text-[color:var(--ink-dim)] mt-3 leading-relaxed">{o.s}</div>
+                                    <div className="absolute bottom-5 right-6 text-[color:var(--ink-faint)] group-hover:text-[color:var(--accent)] group-hover:translate-x-1 transition-all text-lg">→</div>
+                                </button>
+                            ))}
+                        </div>
+
+                        <div className="mt-10">
+                            <button onClick={() => onExit()} className="eyebrow hover:text-[color:var(--ink)] transition-colors">skip to Studio →</button>
+                        </div>
+                    </div>
+                );
+            } else if (step === 'pdf') {
+                body = (
+                    <Shell title="Upload your existing résumé" sub="PDF only. We read the text right here in your browser — nothing is uploaded anywhere.">
+                        <div onClick={() => fileRef.current && fileRef.current.click()}
+                            className="border-2 border-dashed border-slate-700 hover:border-blue-500/60 rounded-2xl py-14 text-center cursor-pointer transition-colors">
+                            <div className="text-3xl mb-2">{parsing ? '◌' : '⇪'}</div>
+                            <div className="font-bold">{parsing ? 'Reading your PDF…' : 'Click to choose a PDF'}</div>
+                            <div className="text-slate-500 text-xs mt-1 font-mono">.pdf</div>
+                            <input ref={fileRef} type="file" accept=".pdf" className="hidden"
+                                onChange={e => { const f = e.target.files[0]; handlePdf(f); e.target.value = ''; }} />
+                        </div>
+                        <div className="flex gap-2">
+                            <button onClick={() => setStep('welcome')} className="px-4 py-2 rounded-lg text-xs font-semibold border border-slate-700 text-slate-400 hover:bg-slate-800">← Back</button>
+                            <div className="flex-1" />
+                            <button onClick={() => { setMode('guided'); setStep('basics'); }} className="px-4 py-2 rounded-lg text-xs font-semibold text-slate-400 hover:text-white">No PDF — type it instead →</button>
+                        </div>
+                    </Shell>
+                );
+            } else if (step === 'raw') {
+                body = (
+                    <Shell title="Text from your PDF" sub="Reference only — copy anything useful into the fields. This won't be added automatically.">
+                        <textarea readOnly value={raw} className={inputCls + " h-72 font-mono text-[11px]"} />
+                        <button onClick={() => setStep('basics')} className="px-5 py-2 rounded-lg text-xs font-bold bg-blue-600 hover:bg-blue-500 text-white">Back to the form →</button>
+                    </Shell>
+                );
+            } else if (step === 'basics') {
+                body = (
+                    <Shell title="The basics" sub="Facts first. Exactly as you'd want them printed.">
+                        <div className="grid grid-cols-2 gap-3">
+                            <Field label="Full name" value={d.basics.name} onChange={v => upd(x => x.basics.name = v)} />
+                            <Field label="Headline (title + specialty)" value={d.basics.label} onChange={v => upd(x => x.basics.label = v)} placeholder="e.g. Senior Backend Engineer" />
+                            <Field label="Email" value={d.basics.email} onChange={v => upd(x => x.basics.email = v)} />
+                            <Field label="Phone" value={d.basics.phone} onChange={v => upd(x => x.basics.phone = v)} />
+                            <Field label="Location (city, state)" value={d.basics.location} onChange={v => upd(x => x.basics.location = v)} />
+                            <Field label="Website (optional)" value={d.basics.website} onChange={v => upd(x => x.basics.website = v)} />
+                        </div>
+                        <Field label="LinkedIn / GitHub URL (optional)" value={(d.basics.links[0] || {}).url || ''}
+                            onChange={v => upd(x => { x.basics.links = v ? [{ label: /github/i.test(v) ? 'GitHub' : 'LinkedIn', url: v }] : []; })} />
+                        <div>
+                            <Area label="One-line summary — what you are + your single best proof" rows={3} value={d.basics.summary} onChange={v => upd(x => x.basics.summary = v)} />
+                            <Hint>Two sentences max. "What I am. The most impressive verifiable thing I've done." You can perfect it later.</Hint>
+                        </div>
+                        <NavRow onNext={next} />
+                    </Shell>
+                );
+            } else if (step === 'experience') {
+                body = (
+                    <Shell title="Experience" sub="Most recent first. This is where ramblers lose people — one achievement per line, and lead with a verb.">
+                        {d.experience.map((e, i) => (
+                            <div key={i} className="glass-panel rounded-xl p-3 space-y-2.5 relative">
+                                <button onClick={() => upd(x => x.experience.splice(i, 1))} className="absolute top-2 right-2 text-[10px] text-slate-600 hover:text-red-400">remove</button>
+                                <div className="grid grid-cols-2 gap-2.5">
+                                    <Field label="Role / title" value={e.role} onChange={v => upd(x => x.experience[i].role = v)} />
+                                    <Field label="Company" value={e.company} onChange={v => upd(x => x.experience[i].company = v)} />
+                                    <Field label="Start (e.g. Mar 2021)" value={e.start} onChange={v => upd(x => x.experience[i].start = v)} />
+                                    <Field label="End (or 'Present')" value={e.end} onChange={v => upd(x => x.experience[i].end = v)} />
+                                </div>
+                                <Field label="Location" value={e.location} onChange={v => upd(x => x.experience[i].location = v)} />
+                                <div>
+                                    <Area label="What did you actually do here?" rows={4} value={e.bullets.join('\n')} onChange={v => upd(x => x.experience[i].bullets = v.split('\n'))} />
+                                    <div className="flex justify-between items-center mt-1">
+                                        <Hint>One line each. Start with a verb (Led, Built, Shipped). End with a number or result.</Hint>
+                                        <LineCount text={e.bullets.join('\n')} cap={5} />
+                                    </div>
+                                </div>
+                            </div>
+                        ))}
+                        <SmallBtn onClick={() => upd(x => x.experience.push({ company: '', role: '', location: '', start: '', end: '', bullets: [] }))}>+ Add a role</SmallBtn>
+                        <NavRow onNext={next} />
+                    </Shell>
+                );
+            } else if (step === 'education') {
+                body = (
+                    <Shell title="Education" sub="Keep it short — degree, school, year. Add honors only if they still matter.">
+                        {d.education.map((e, i) => (
+                            <div key={i} className="glass-panel rounded-xl p-3 space-y-2.5 relative">
+                                <button onClick={() => upd(x => x.education.splice(i, 1))} className="absolute top-2 right-2 text-[10px] text-slate-600 hover:text-red-400">remove</button>
+                                <div className="grid grid-cols-2 gap-2.5">
+                                    <Field label="Degree" value={e.degree} onChange={v => upd(x => x.education[i].degree = v)} placeholder="B.S. — Computer Science" />
+                                    <Field label="School" value={e.school} onChange={v => upd(x => x.education[i].school = v)} />
+                                    <Field label="Grad year" value={e.end} onChange={v => upd(x => x.education[i].end = v)} />
+                                    <Field label="Notes (honors, GPA)" value={e.notes} onChange={v => upd(x => x.education[i].notes = v)} />
+                                </div>
+                            </div>
+                        ))}
+                        <SmallBtn onClick={() => upd(x => x.education.push({ school: '', degree: '', location: '', start: '', end: '', notes: '' }))}>+ Add education</SmallBtn>
+                        <NavRow onNext={next} />
+                    </Shell>
+                );
+            } else if (step === 'skills') {
+                body = (
+                    <Shell title="Skills" sub="Only what you'd happily be interviewed on. Group them if it helps.">
+                        {d.skills.map((s, i) => (
+                            <div key={i} className="glass-panel rounded-xl p-3 space-y-2.5 relative">
+                                <button onClick={() => upd(x => x.skills.splice(i, 1))} className="absolute top-2 right-2 text-[10px] text-slate-600 hover:text-red-400">remove</button>
+                                <Field label="Group name" value={s.group} onChange={v => upd(x => x.skills[i].group = v)} placeholder="e.g. Languages" />
+                                <Field label="Items (comma separated)" value={s.items.join(', ')} onChange={v => upd(x => x.skills[i].items = v.split(','))} />
+                            </div>
+                        ))}
+                        <SmallBtn onClick={() => upd(x => x.skills.push({ group: '', items: [] }))}>+ Add a skill group</SmallBtn>
+                        <NavRow onNext={next} />
+                    </Shell>
+                );
+            } else if (step === 'extras') {
+                body = (
+                    <Shell title="Anything else worth a line?" sub="Certifications, awards, publications, speaking, interests. Optional — skip freely.">
+                        {d.extras.map((x0, i) => (
+                            <div key={i} className="glass-panel rounded-xl p-3 grid grid-cols-2 gap-2.5 relative">
+                                <button onClick={() => upd(x => x.extras.splice(i, 1))} className="absolute top-2 right-2 text-[10px] text-slate-600 hover:text-red-400">remove</button>
+                                <Field label="Title" value={x0.title} onChange={v => upd(x => x.extras[i].title = v)} />
+                                <Field label="Detail" value={x0.detail} onChange={v => upd(x => x.extras[i].detail = v)} />
+                            </div>
+                        ))}
+                        <SmallBtn onClick={() => upd(x => x.extras.push({ title: '', detail: '' }))}>+ Add an item</SmallBtn>
+                        <NavRow onNext={next} nextLabel="Review →" />
+                    </Shell>
+                );
+            } else if (step === 'done') {
+                const counts = `${d.experience.length} role${d.experience.length === 1 ? '' : 's'} · ${d.education.length} education · ${d.skills.length} skill group${d.skills.length === 1 ? '' : 's'}`;
+                body = (
+                    <Shell title="You're set" sub="This becomes your first build in the Studio — where you pick a template, style it, and export. Everything stays editable.">
+                        <div className="glass-panel rounded-xl p-4">
+                            <div className="text-lg font-bold">{d.basics.name || 'Your name'}</div>
+                            <div className="text-sm text-blue-400">{d.basics.label || 'Your headline'}</div>
+                            <div className="text-[11px] text-slate-500 font-mono mt-2">{counts}</div>
+                        </div>
+                        <div className="flex items-center gap-2 pt-2">
+                            <button onClick={back} className="px-4 py-2 rounded-lg text-xs font-semibold border border-slate-700 text-slate-400 hover:bg-slate-800">← Back</button>
+                            <div className="flex-1" />
+                            <button onClick={finish} className="px-5 py-2 rounded-lg text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white transition-colors">Build my résumé →</button>
+                        </div>
+                    </Shell>
+                );
+            }
+
+            const spacey = step === 'welcome';
+            return (
+                <div id="app-shell" className="min-h-screen flex flex-col relative">
+                    <div className="space-frame"><i className="tl" /><i className="tr" /><i className="bl" /><i className="br" /></div>
+                    <div className="no-print px-8 py-6 flex items-center gap-4 relative z-10">
+                        <div className="eyebrow">Onboarding</div>
+                        <div className="flex-1" />
+                        <button onClick={() => onExit()} className="eyebrow hover:text-[color:var(--ink)] transition-colors">Studio →</button>
+                    </div>
+                    <div className={"flex-1 flex justify-center relative z-10 overflow-auto px-6 " + (spacey ? "items-center pb-16" : "items-start pt-2 pb-12")}>{body}</div>
+                </div>
+            );
+        }
+
+        /* ============================================================
+           Wiki — support docs, reachable from anywhere
+        ============================================================ */
+        const WIKI = [
+            { k: 'overview', h: 'What this is', b: 'An open-source, browser-only résumé builder. No account, no server — everything lives in your browser\'s local storage and never leaves your machine. Import or export your data as JSON any time.' },
+            { k: 'onboarding', h: 'Onboarding', b: 'Start from an existing PDF (we extract the text locally so you\'re not retyping) or answer a short guided intake. It\'s built to keep long-winded people concise: one line, one verb, one number at a time. Re-run it any time from the Studio.' },
+            { k: 'studio', h: 'The Studio', b: 'Your hub. Every résumé is a "build," and builds are grouped into opportunity folders — one per job or application. Star (★) the finished build in each folder as its working final. Duplicate any build to branch a tailored version for the next opportunity without touching the original.' },
+            { k: 'builder', h: 'The Builder', b: 'Click any text on the page to edit it inline. The right-hand Properties panel picks a format, switches the five design variables, sets the accent color, and reorders or adds sections. The sheet is fixed to exactly one page — the panel shows how much room is left, and "Fit page" sizes type to fit.' },
+            { k: 'templates', h: 'Templates & styling', b: 'Five formats ship today — Signal, Ledger, Split, Marquee, Mono — each mixable with the design variables (title · voice · marks · field · ink · stamp) for a wide range of looks. The registry is a plain array, so more can be added; see the README\'s "Add a template" section.' },
+            { k: 'export', h: 'Exporting', b: '"Save PDF to Downloads" drops a pixel-perfect one-page PDF straight into your downloads. "Print" opens the browser dialog for a vector, selectable-text PDF — better for applicant tracking systems. "Export JSON" saves your raw content to re-import or back up.' },
+            { k: 'covers', h: 'Cover letters', b: 'A cover-letter build type is on the roadmap — same Studio, same styling. Not shipped yet.', tag: 'roadmap' },
+            { k: 'privacy', h: 'Privacy', b: 'This is a static HTML file. It loads a few libraries from a CDN (React, Tailwind, fonts, PDF tools) but sends none of your content anywhere. Clearing your browser data clears your builds — export JSON to keep backups.' },
+        ];
+        function WikiView({ onExit }) {
+            const [active, setActive] = useState(WIKI[0].k);
+            const refs = useRef({});
+            const scrollRef = useRef(null);
+            const jump = (k) => {
+                const el = refs.current[k], box = scrollRef.current; if (!el || !box) return;
+                const target = Math.max(0, el.offsetTop - 24), start = box.scrollTop, dist = target - start;
+                /* setTimeout, not rAF — rAF is paused in unfocused tabs; this animates everywhere */
+                let i = 0; const steps = 18;
+                const tick = () => { i++; const p = i / steps, e = 1 - Math.pow(1 - p, 3); box.scrollTop = start + dist * e; if (i < steps) setTimeout(tick, 12); };
+                tick();
+            };
+            const onScroll = () => {
+                const box = scrollRef.current; if (!box) return;
+                const top = box.scrollTop + 120;
+                let cur = WIKI[0].k;
+                for (const s of WIKI) { const el = refs.current[s.k]; if (el && el.offsetTop <= top) cur = s.k; }
+                setActive(cur);
+            };
+            return (
+                <div id="app-shell" className="h-screen flex flex-col overflow-hidden relative">
+                    <div className="space-frame"><i className="tl" /><i className="tr" /><i className="bl" /><i className="br" /></div>
+                    <div className="no-print flex-none px-8 py-6 flex items-center gap-4 relative z-10">
+                        <button onClick={onExit} className="eyebrow hover:text-[color:var(--ink)] transition-colors">← Back</button>
+                        <div className="flex-1" />
+                        <div className="eyebrow">Résumé Engine — Manual</div>
+                    </div>
+                    <div ref={scrollRef} onScroll={onScroll} className="flex-1 min-h-0 overflow-y-auto relative z-10 px-8 pb-40">
+                        <div className="max-w-[1080px] mx-auto grid grid-cols-1 lg:grid-cols-[260px_1fr] gap-12">
+                            {/* Numbered index — Swiss wayfinding, sticky */}
+                            <div className="hidden lg:block">
+                                <div className="sticky top-2">
+                                    <h1 className="font-display font-bold leading-[0.9] mb-8" style={{ fontSize: 'clamp(40px, 5vw, 64px)' }}>Field<br />manual</h1>
+                                    <nav className="space-y-0.5">
+                                        {WIKI.map((s, i) => (
+                                            <button key={s.k} onClick={() => jump(s.k)}
+                                                className={"flex items-baseline gap-3 w-full text-left py-1.5 transition-colors " + (active === s.k ? "text-[color:var(--ink)]" : "text-[color:var(--ink-faint)] hover:text-[color:var(--ink-dim)]")}>
+                                                <span className="font-mono text-[11px] tabular-nums">{String(i + 1).padStart(2, '0')}</span>
+                                                <span className="text-sm font-medium">{s.h}</span>
+                                                {active === s.k && <span className="ml-auto text-[color:var(--accent)]">—</span>}
+                                            </button>
+                                        ))}
+                                    </nav>
+                                    <div className="eyebrow mt-8 leading-relaxed">open-source<br />MIT · in-browser</div>
+                                </div>
+                            </div>
+                            {/* Editorial content column */}
+                            <div className="max-w-2xl space-y-16 pt-1">
+                                {WIKI.map((s, i) => (
+                                    <section key={s.k} ref={el => refs.current[s.k] = el} style={{ scrollMarginTop: 100 }}>
+                                        <div className="flex items-center gap-3 mb-4">
+                                            <span className="font-mono text-[42px] font-light leading-none text-[color:var(--ink-faint)]">{String(i + 1).padStart(2, '0')}</span>
+                                            <div className="h-px flex-1" style={{ background: 'var(--line-bright)' }} />
+                                            {s.tag && <span className="eyebrow text-[color:var(--accent-warm)]">{s.tag}</span>}
+                                        </div>
+                                        <h2 className="font-display text-3xl font-semibold mb-3">{s.h}</h2>
+                                        <p className="text-[15px] text-[color:var(--ink-dim)] leading-[1.75]">{s.b}</p>
+                                    </section>
+                                ))}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            );
+        }
+
+        const App = () => {
+            /* Print harness: ?print=<versionId> boots straight into a clean, builder-view
+               render of that version so headless Chrome can print-to-PDF the real template. */
+            const printParam = (() => { try { return new URLSearchParams(location.search).get('print'); } catch (e) { return null; } })();
+            const boot = useRef(null);
+            if (!boot.current) {
+                const sv = loadSaved();
+                const firstRun = !sv || !Array.isArray(sv.versions) || !sv.versions.length;
+                const baseDesign = {
+                    template: (sv && sv.template) || 'split',
+                    accent: (sv && sv.accent) || '#2563eb',
+                    scale: (sv && sv.scale) || 1,
+                    vars: sv && sv.vars ? sv.vars : { ...DEFAULT_VARS }
+                };
+                /* Ship with a single sample build so the gallery isn't empty; real users
+                   run onboarding, which replaces it with their own first build. */
+                let vs = (sv && Array.isArray(sv.versions) && sv.versions.length)
+                    ? sv.versions.map(v => v.id === (sv.activeVersion) ? { ...v, data: sv.data } : v)
+                    : [SAMPLE_BUILD()];
+                vs = vs.map(v => v.design ? v : { ...v, design: { ...baseDesign } });
+                const active0 = (sv && sv.activeVersion && vs.some(v => v.id === sv.activeVersion)) ? sv.activeVersion : vs[0].id;
+                const printTarget = printParam && vs.some(v => v.id === printParam) ? printParam : null;
+                const active = printTarget || active0;
+                const av = vs.find(v => v.id === active) || vs[0];
+                boot.current = {
+                    saved: sv, versions: vs, activeVersion: active,
+                    data: normalizeData(av.data), design: av.design || baseDesign,
+                    needsFit: firstRun,
+                    firstRun,
+                    finalVersions: (() => {
+                        const raw = (sv && Array.isArray(sv.finalVersions)) ? sv.finalVersions : [];
+                        const keep = raw.filter(id => vs.some(v => v.id === id));
+                        return keep;
+                    })()
+                };
+            }
+            const saved = boot.current.saved;
+            const [view, setView] = useState(
+                printParam ? 'builder'
+                : boot.current.firstRun ? 'onboarding'
+                : (saved && ['builder', 'cards', 'studio', 'wiki'].includes(saved.view) ? saved.view : 'studio'));
+            const [finalVersions, setFinalVersions] = useState(boot.current.finalVersions);
+            const isFinal = (id) => finalVersions.includes(id);
+            const [template, setTemplate] = useState(boot.current.design.template || 'signal');
+            const [accent, setAccent] = useState(boot.current.design.accent || '#2563eb');
+            const [scale, setScale] = useState(boot.current.design.scale || 1);
+            const [vars, setVars] = useState(normVars(boot.current.design.vars));
+            const [previewZoom, setPreviewZoom] = useState(1);
+            const [contentH, setContentH] = useState(null);
+            const didAutoFit = useRef(false);
+            const [data, setData] = useState(boot.current.data);
+            const [versions, setVersions] = useState(boot.current.versions);
+            const [activeVersion, setActiveVersion] = useState(boot.current.activeVersion);
+            const [sel, setSel] = useState(null);
+            const [paneTab, setPaneTab] = useState('props');
+            const [showArchive, setShowArchive] = useState(false);
+            const [toast, setToast] = useState(null);
+            const [dragging, setDragging] = useState(false);
+            const fileRef = useRef(null);
+            const toastTimer = useRef(null);
+
+            /* Live `data` AND the live design (format, accent, scale, variables) fold
+               back into the ACTIVE version only — changing v2's color never touches v1. */
+            useEffect(() => {
+                const design = { template, accent, scale, vars };
+                const vs = versions.map(v => v.id === activeVersion ? { ...v, data, design } : v);
+                localStorage.setItem(STORAGE_KEY, JSON.stringify({ view, template, accent, scale, vars, data, versions: vs, activeVersion, finalVersions }));
+            }, [view, template, accent, scale, vars, data, versions, activeVersion, finalVersions]);
+
+            const versionsRef = useRef(); versionsRef.current = versions;
+            const activeVerRef = useRef(); activeVerRef.current = activeVersion;
+            const dataRef = useRef(); dataRef.current = data;
+            const designRef = useRef(); designRef.current = { template, accent, scale, vars };
+
+            const applyDesign = (dz) => {
+                if (!dz) return;
+                setTemplate(dz.template || 'signal');
+                setAccent(dz.accent || '#2563eb');
+                setScale(dz.scale || 1);
+                setVars(normVars(dz.vars));
+            };
+
+            const foldActive = vs => vs.map(v => v.id === activeVerRef.current
+                ? { ...v, data: JSON.parse(JSON.stringify(dataRef.current)), design: { ...designRef.current } } : v);
+
+            const switchVersion = (id) => {
+                if (id === activeVerRef.current) return;
+                const target = versionsRef.current.find(v => v.id === id);
+                if (!target) return;
+                setVersions(foldActive);
+                setData(normalizeData(target.data));
+                applyDesign(target.design);
+                setActiveVersion(id);
+                setSel(null);
+                notify('Viewing ' + target.name);
+            };
+
+            const addVersion = (newData, label) => {
+                const name = label || ('v' + (versionsRef.current.length + 1));
+                const id = name.replace(/\s+/g, '-') + '-' + Math.random().toString(36).slice(2, 6);
+                setVersions(vs => [...foldActive(vs), { id, name, data: JSON.parse(JSON.stringify(newData)), design: { ...designRef.current } }]);
+                setActiveVersion(id);
+                setData(normalizeData(newData));
+                return name;
+            };
+
+            const snapshot = () => {
+                const name = addVersion(dataRef.current);
+                notify('Snapshot saved — ' + name + ' (now editing it)');
+            };
+
+            const deleteVersion = (id) => {
+                const vs = versionsRef.current;
+                if (vs.length <= 1) return;
+                const victim = vs.find(v => v.id === id);
+                if (!victim || !confirm('Delete version "' + victim.name + '"? This cannot be undone.')) return;
+                const remaining = vs.filter(v => v.id !== id);
+                setVersions(remaining);
+                if (activeVerRef.current === id) {
+                    const t = remaining[0];
+                    setData(normalizeData(t.data));
+                    applyDesign(t.design);
+                    setActiveVersion(t.id);
+                }
+                notify('Deleted ' + victim.name);
+            };
+
+            /* Archive ops — duplicate ANY stored version (not just the current one) into
+               a fresh, independent copy to branch alternates from; rename in place. */
+            const duplicateFrom = (id) => {
+                const src = versionsRef.current.find(v => v.id === id);
+                if (!src) return;
+                const base = (src.name.match(/^(.*?)(?:\s*copy(?:\s*\d+)?)?$/i) || [, src.name])[1].trim() || src.name;
+                const existing = versionsRef.current.map(v => v.name);
+                let name = base + ' copy', n = 2;
+                while (existing.includes(name)) name = base + ' copy ' + (n++);
+                const newId = 'dup-' + Math.random().toString(36).slice(2, 8);
+                setVersions(vs => [...foldActive(vs), {
+                    id: newId, name, opportunity: src.opportunity || '',
+                    data: JSON.parse(JSON.stringify(src.data)),
+                    design: { ...(src.design || designRef.current) }
+                }]);
+                setActiveVersion(newId);
+                setData(normalizeData(src.data));
+                applyDesign(src.design);
+                setSel(null);
+                notify('Duplicated ' + src.name + ' → ' + name);
+            };
+
+            const renameVersion = (id, name) => {
+                setVersions(vs => vs.map(v => v.id === id ? { ...v, name: name.slice(0, 40) } : v));
+            };
+
+            const renameOpportunity = (oldName, newName) => {
+                setVersions(vs => vs.map(v => v.opportunity === oldName ? { ...v, opportunity: newName.slice(0, 40) } : v));
+            };
+
+            /* Start a new opportunity folder — clone the current build into it, name it,
+               and star it as that opportunity's working final. */
+            const newOpportunity = () => {
+                const opp = (prompt('Name this opportunity (e.g. "OpenAI Residency"):') || '').trim();
+                if (!opp) return;
+                const src = versionsRef.current.find(v => v.id === activeVerRef.current) || versionsRef.current[0];
+                const id = 'opp-' + Math.random().toString(36).slice(2, 8);
+                setVersions(vs => [...foldActive(vs), {
+                    id, name: opp + ' resume', opportunity: opp,
+                    data: JSON.parse(JSON.stringify(src.data)), design: { ...(src.design || designRef.current) }
+                }]);
+                setFinalVersions(arr => [...arr, id]);
+                setActiveVersion(id);
+                setData(normalizeData(src.data));
+                applyDesign(src.design);
+                setSel(null);
+                notify('New opportunity — ' + opp);
+            };
+
+            /* Onboarding produced a data object → make it the first real build,
+               drop the ships-with sample, and land in the Studio hub. */
+            const finishOnboarding = (newData) => {
+                const id = 'me-' + Math.random().toString(36).slice(2, 8);
+                const build = {
+                    id, name: (newData.basics.name ? newData.basics.name.split(' ')[0] + '’s résumé' : 'My résumé'),
+                    opportunity: 'My résumé',
+                    data: JSON.parse(JSON.stringify(newData)),
+                    design: { template: 'split', accent: '#2563eb', scale: 1, vars: { ...DEFAULT_VARS } }
+                };
+                setVersions(vs => {
+                    const kept = vs.filter(v => v.id !== 'sample');
+                    return [...kept.map(v => v.id === activeVerRef.current ? { ...v, data: JSON.parse(JSON.stringify(dataRef.current)), design: { ...designRef.current } } : v), build];
+                });
+                setFinalVersions(arr => [...arr, id]);
+                setActiveVersion(id);
+                setData(normalizeData(newData));
+                applyDesign(build.design);
+                setSel(null);
+                setView('studio');
+                notify('Résumé created — pick a look and export');
+            };
+
+            const toggleFinal = (id) => {
+                const nm = (versionsRef.current.find(v => v.id === id) || {}).name;
+                setFinalVersions(arr => {
+                    if (arr.includes(id)) { notify(nm + ' un-starred'); return arr.filter(x => x !== id); }
+                    notify(nm + ' marked as a working final ★'); return [...arr, id];
+                });
+            };
+
+            const notify = (msg, isError) => {
+                if (toastTimer.current) clearTimeout(toastTimer.current);
+                setToast({ msg, isError });
+                toastTimer.current = setTimeout(() => setToast(null), 3500);
+            };
+
+            /* Mutate a deep clone — keeps every field handler a one-liner. */
+            const upd = (fn) => setData(d => { const c = JSON.parse(JSON.stringify(d)); fn(c); return c; });
+
+            const importFile = async (file) => {
+                try {
+                    let text = null;
+                    if (/\.zip$/i.test(file.name)) {
+                        const zip = await JSZip.loadAsync(file);
+                        const names = Object.keys(zip.files).filter(n => /\.json$/i.test(n) && !zip.files[n].dir && !n.startsWith('__MACOSX'));
+                        const best = names.find(n => /resume-data\.json$/i.test(n)) || names[0];
+                        if (!best) throw new Error('No .json file found inside the zip.');
+                        text = await zip.files[best].async('string');
+                    } else if (/\.json$/i.test(file.name)) {
+                        text = await file.text();
+                    } else {
+                        throw new Error('Drop a .zip (containing resume-data.json) or a .json file.');
+                    }
+                    const name = addVersion(normalizeData(JSON.parse(text)), 'v' + (versionsRef.current.length + 1) + ' import');
+                    setSel(null);
+                    setView('builder');
+                    notify('Imported as ' + name + ' — ' + file.name);
+                } catch (e) {
+                    notify('Import failed: ' + e.message, true);
+                }
+            };
+
+            useEffect(() => {
+                let depth = 0;
+                const enter = e => { e.preventDefault(); depth++; setDragging(true); };
+                const over = e => e.preventDefault();
+                const leave = e => { e.preventDefault(); depth = Math.max(0, depth - 1); if (depth === 0) setDragging(false); };
+                const drop = e => {
+                    e.preventDefault(); depth = 0; setDragging(false);
+                    const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+                    if (f) importFile(f);
+                };
+                window.addEventListener('dragenter', enter);
+                window.addEventListener('dragover', over);
+                window.addEventListener('dragleave', leave);
+                window.addEventListener('drop', drop);
+                return () => {
+                    window.removeEventListener('dragenter', enter);
+                    window.removeEventListener('dragover', over);
+                    window.removeEventListener('dragleave', leave);
+                    window.removeEventListener('drop', drop);
+                };
+            }, []);
+
+            const exportJson = () => {
+                const vname = ((versionsRef.current.find(v => v.id === activeVerRef.current) || {}).name || 'data').replace(/\s+/g, '-');
+                const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+                const a = document.createElement('a');
+                a.href = URL.createObjectURL(blob);
+                a.download = 'resume-' + vname + '.json';
+                a.click();
+                URL.revokeObjectURL(a.href);
+                notify('Saved resume-' + vname + '.json to Downloads — point Claude at it');
+            };
+
+            /* Keep an honest read on real content height (not the template's floor). */
+            useEffect(() => {
+                if (view !== 'builder') return;
+                let alive = true;
+                const run = () => requestAnimationFrame(() => {
+                    if (!alive) return;
+                    const h = measureContent(scale);
+                    setContentH(h);
+                    if (!didAutoFit.current && boot.current.needsFit && h != null) {
+                        didAutoFit.current = true;
+                        if (h > PAGE_H) {
+                            const s = bestFitScale();
+                            setScale(s);
+                            notify('Auto-fit to one page');
+                        }
+                    }
+                });
+                if (document.fonts && document.fonts.ready) document.fonts.ready.then(run); else run();
+                return () => { alive = false; };
+            }, [view, scale, data, vars, template]);
+
+            const fitPage = () => {
+                const s = bestFitScale();
+                setScale(s);
+                notify('Fit to one page — type size ' + Math.round(s * 100) + '%');
+            };
+
+            const doPrint = () => {
+                const prev = document.title;
+                const slug = (data.basics.name || 'resume').trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+                document.title = slug + '-resume';
+                window.print();
+                setTimeout(() => { document.title = prev; }, 500);
+            };
+
+            const printResume = () => {
+                setSel(null);
+                /* Never print an overflowing page — shrink to fit first, then print. */
+                const h = measureContent(scale);
+                if (h != null && h > PAGE_H) {
+                    const s = bestFitScale();
+                    setScale(s);
+                    notify('Shrunk to fit one page — type size ' + Math.round(s * 100) + '%');
+                    setTimeout(doPrint, 350);
+                } else {
+                    setTimeout(doPrint, 50);
+                }
+            };
+
+            const [exporting, setExporting] = useState(false);
+
+            /* Straight-to-Downloads: render the live paper to a canvas and drop a
+               single-page Letter PDF into the browser's download folder — no print
+               dialog. A static file can't invoke a PDF engine, but it can do this. */
+            const savePdfToDownloads = async () => {
+                if (exporting) return;
+                if (!window.html2canvas || !window.jspdf) { notify('PDF library still loading — try again in a moment', true); return; }
+                setSel(null);
+                setExporting(true);
+                const prevScale = scale;
+                try {
+                    /* Capture at 100% so CSS zoom can't confuse html2canvas; if content
+                       needs shrinking to fit, the image is scaled down at placement. */
+                    if (scale !== 1) { setScale(1); await new Promise(r => setTimeout(r, 300)); }
+                    if (document.fonts && document.fonts.ready) {
+                        /* don't let a stalled fonts.ready (e.g. backgrounded tab) hang the export */
+                        try { await Promise.race([document.fonts.ready, new Promise(r => setTimeout(r, 1500))]); } catch (e) {}
+                    }
+                    /* setTimeout (not rAF) — rAF is paused when the tab isn't focused, which
+                       would hang the export indefinitely. */
+                    await new Promise(r => setTimeout(r, 120));
+                    const area = document.getElementById('print-area');
+                    const canvas = await window.html2canvas(area, {
+                        scale: 3, backgroundColor: '#ffffff', useCORS: true,
+                        windowWidth: area.scrollWidth, windowHeight: area.scrollHeight,
+                        /* html2canvas ignores @media print, so strip screen-only chrome
+                           (the "page 1 ends" guide) and empty placeholder fields ("link")
+                           ourselves — otherwise they'd bake into the image. */
+                        ignoreElements: (el) => el.classList && (
+                            el.classList.contains('no-print') ||
+                            (el.classList.contains('inline-edit') && !el.textContent.trim())
+                        )
+                    });
+                    const { jsPDF } = window.jspdf;
+                    const pdf = new jsPDF({ unit: 'in', format: 'letter', orientation: 'portrait' });
+                    const margin = 0.5, maxW = 7.5, maxH = 10;
+                    let w = maxW, h = w * canvas.height / canvas.width;
+                    if (h > maxH) { h = maxH; w = h * canvas.width / canvas.height; }
+                    /* JPEG @ 0.94 keeps text crisp at 3x while landing near ~1MB; PNG
+                       here would be ~24MB — far too big to email. */
+                    pdf.addImage(canvas.toDataURL('image/jpeg', 0.94), 'JPEG', (8.5 - w) / 2, margin, w, h);
+                    const slug = (data.basics.name || 'resume').trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+                    pdf.save(slug + '-resume.pdf');
+                    notify('Saved ' + slug + '-resume.pdf to Downloads ↓');
+                } catch (e) {
+                    notify('Export failed: ' + (e.message || e) + ' — use Print instead', true);
+                } finally {
+                    if (prevScale !== 1) setScale(prevScale);
+                    setExporting(false);
+                }
+            };
+
+            const resetAll = () => {
+                if (!confirm('Reset everything — delete all builds and start over? This cannot be undone.')) return;
+                localStorage.removeItem(STORAGE_KEY);
+                const s = SAMPLE_BUILD();
+                setVersions([s]);
+                setActiveVersion(s.id);
+                setData(normalizeData(s.data));
+                setFinalVersions([]);
+                setTemplate(s.design.template); setAccent(s.design.accent); setScale(s.design.scale);
+                setVars({ ...DEFAULT_VARS }); setSel(null);
+                setView('onboarding');
+            };
+
+            const ActiveTemplate = (TEMPLATES.find(t => t.id === template) || TEMPLATES[0]).comp;
+            const F = fontsFor(vars.voice, template);
+            const paperBg = {
+                backgroundImage: FIELD_BG[vars.field],
+                backgroundSize: FIELD_SIZE[vars.field],
+                backgroundColor: '#ffffff'
+            };
+
+            /* ---------- Gallery ---------- */
+            if (view === 'gallery') {
+                return (
+                    <div id="app-shell" className="min-h-screen px-8 py-12">
+                        <div className="max-w-6xl mx-auto">
+                            <div className="text-center mb-10">
+                                <div className="font-mono text-xs tracking-[0.3em] text-blue-400 uppercase mb-3">Résumé Engine</div>
+                                <h1 className="text-4xl font-extrabold tracking-tight">Resume Engine</h1>
+                                <p className="text-slate-400 mt-3 max-w-xl mx-auto text-sm">
+                                    Pick a format to start — everything stays editable, and the Inspiration
+                                    tab inside can restyle any of them.
+                                </p>
+                            </div>
+                            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-5 justify-items-center">
+                                {TEMPLATES.map(t => {
+                                    const T = t.comp;
+                                    const TF = fontsFor(vars.voice, t.id);
+                                    return (
+                                        <div key={t.id} onClick={() => { setTemplate(t.id); setView('builder'); }}
+                                            className="tpl-card glass-panel rounded-xl p-3 cursor-pointer w-full max-w-[220px]">
+                                            <div className="rounded-lg overflow-hidden bg-white" style={{ height: 252 }}>
+                                                <div className="relative" style={{ transform: 'scale(0.26)', transformOrigin: 'top left', width: PAPER_W, height: PAGE_H, pointerEvents: 'none', ...paperBg }}>
+                                                    <T d={data} accent={accent} vars={vars} F={TF} />
+                                                    <PaperChrome vars={vars} accent={accent} d={data} tpl={t.id} />
+                                                </div>
+                                            </div>
+                                            <div className="mt-3 px-1">
+                                                <div className="font-bold text-sm">{t.name}</div>
+                                                <div className="text-[11px] text-slate-500 leading-snug mt-0.5">{t.desc}</div>
+                                            </div>
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                            <div className="text-center mt-10 text-xs text-slate-600 font-mono">
+                                drag & drop a resume-content.zip anywhere · or a resume-data.json
+                            </div>
+                        </div>
+                        {dragging && <DropOverlay />}
+                        {toast && <Toast toast={toast} />}
+                    </div>
+                );
+            }
+
+            /* ---------- Onboarding ---------- */
+            if (view === 'onboarding') return (<>
+                <OnboardingView notify={notify}
+                    onComplete={finishOnboarding}
+                    onExit={() => setView('studio')} />
+                {toast && <Toast toast={toast} />}
+            </>);
+
+            /* ---------- Wiki / Help ---------- */
+            if (view === 'wiki') return (<>
+                <WikiView onExit={() => setView(activeVersion ? 'studio' : 'onboarding')} />
+                {toast && <Toast toast={toast} />}
+            </>);
+
+            /* ---------- Studio (opportunity folders) ---------- */
+            if (view === 'studio') {
+                const openBuild = (id) => { switchVersion(id); setView('builder'); };
+                /* A version belongs to an opportunity folder if it carries an .opportunity
+                   label; everything else is an older draft, shown as a compact list. */
+                const opps = [];
+                versions.forEach(v => {
+                    if (!v.opportunity) return;
+                    let g = opps.find(o => o.name === v.opportunity);
+                    if (!g) { g = { name: v.opportunity, builds: [] }; opps.push(g); }
+                    g.builds.push(v);
+                });
+                const drafts = versions.filter(v => !v.opportunity);
+                const Thumb = ({ v, h }) => {
+                    const dz = v.design || { template: 'signal', accent: '#2563eb', scale: 1, vars: { ...DEFAULT_VARS } };
+                    const T = (TEMPLATES.find(t => t.id === dz.template) || TEMPLATES[0]).comp;
+                    const TF = fontsFor(normVars(dz.vars).voice, dz.template);
+                    const nd = normalizeData(v.data);
+                    const sc = (h || 250) / PAGE_H;
+                    return (
+                        <div onClick={() => openBuild(v.id)} className="rounded-lg overflow-hidden bg-white cursor-pointer relative shrink-0" style={{ height: (h || 250), width: PAPER_W * sc }} title={"Open " + v.name}>
+                            <div className="relative" style={{ transform: 'scale(' + sc + ')', transformOrigin: 'top left', width: PAPER_W, height: PAGE_H, pointerEvents: 'none', backgroundColor: '#fff' }}>
+                                <T d={nd} accent={dz.accent} vars={normVars(dz.vars)} F={TF} />
+                                <PaperChrome vars={normVars(dz.vars)} accent={dz.accent} d={nd} tpl={dz.template} />
+                            </div>
+                            {v.id === activeVersion && <div className="absolute top-2 left-2 px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[9px] font-mono">editing</div>}
+                        </div>
+                    );
+                };
+                const Folder = ({ opp }) => {
+                    const featured = opp.builds.find(v => isFinal(v.id)) || opp.builds[0];
+                    const others = opp.builds.filter(v => v.id !== featured.id);
+                    return (
+                        <div className="glass-panel rounded-2xl p-5 flex gap-5">
+                            <Thumb v={featured} h={280} />
+                            <div className="flex-1 min-w-0 flex flex-col">
+                                <div className="flex items-center gap-1.5">
+                                    <span className="text-base">📁</span>
+                                    <input value={opp.name} onChange={e => renameOpportunity(opp.name, e.target.value)}
+                                        className="flex-1 min-w-0 bg-transparent border border-transparent hover:border-slate-700 focus:border-blue-500/60 rounded px-1 py-0.5 text-sm font-bold text-slate-100 focus:outline-none" />
+                                </div>
+                                <div className="flex items-center gap-1.5 mt-3">
+                                    <button title={isFinal(featured.id) ? 'Working final' : 'Mark as working final'}
+                                        onClick={() => toggleFinal(featured.id)}
+                                        className={"text-sm " + (isFinal(featured.id) ? "text-amber-300" : "text-slate-600 hover:text-slate-300")}>★</button>
+                                    <input value={featured.name} onChange={e => renameVersion(featured.id, e.target.value)}
+                                        className="flex-1 min-w-0 bg-transparent border border-transparent hover:border-slate-700 focus:border-blue-500/60 rounded px-1 py-0.5 text-xs font-mono text-slate-300 focus:outline-none" />
+                                </div>
+                                <div className="flex gap-1.5 mt-3">
+                                    <button onClick={() => openBuild(featured.id)}
+                                        className="px-3 py-1.5 rounded-md text-[11px] font-bold bg-blue-600 hover:bg-blue-500 text-white transition-colors">Open & edit</button>
+                                    <button onClick={() => duplicateFrom(featured.id)} title="Duplicate this build as an alternate in this folder"
+                                        className="px-3 py-1.5 rounded-md text-[11px] font-semibold border border-slate-700 text-slate-300 hover:bg-slate-800 transition-colors">Duplicate</button>
+                                </div>
+                                {others.length > 0 && (
+                                    <div className="mt-3 pt-2 border-t border-white/5 text-[10px] text-slate-500">
+                                        {others.length} alternate{others.length === 1 ? '' : 's'} in this folder:
+                                        {others.map(v => <button key={v.id} onClick={() => openBuild(v.id)} className="ml-1.5 underline hover:text-slate-300">{v.name}</button>)}
+                                    </div>
+                                )}
+                                <div className="flex-1" />
+                                <div className="text-[10px] font-mono text-slate-600 mt-2">
+                                    {(featured.design && featured.design.template) || 'signal'} · {normVars(featured.design && featured.design.vars).title}
+                                </div>
+                            </div>
+                        </div>
+                    );
+                };
+                return (
+                    <div id="app-shell" className="min-h-screen flex flex-col">
+                        <div className="no-print sticky top-0 z-20 glass-panel border-b border-white/5 px-5 py-3 flex items-center gap-4" style={{ background: 'rgba(2,6,23,0.85)' }}>
+                            <button onClick={() => setView('builder')} className="text-xs font-mono text-slate-400 hover:text-white transition-colors">← Builder</button>
+                            <div className="text-xs font-bold uppercase tracking-widest text-slate-300">Studio</div>
+                            <div className="text-[11px] font-mono text-slate-500">{opps.length} opportunit{opps.length === 1 ? 'y' : 'ies'} · {drafts.length} archived draft{drafts.length === 1 ? '' : 's'}</div>
+                            <div className="flex-1" />
+                            <button onClick={() => setView('wiki')} className="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-400 hover:bg-slate-800 transition-colors">? Help</button>
+                            <button onClick={() => setView('onboarding')}
+                                className="px-3 py-1.5 rounded-lg text-xs font-semibold border border-slate-700 text-slate-300 hover:bg-slate-800 transition-colors">
+                                ✎ Onboard new résumé
+                            </button>
+                            <button onClick={newOpportunity}
+                                className="px-3 py-1.5 rounded-lg text-xs font-bold bg-blue-600 hover:bg-blue-500 text-white transition-colors">
+                                + New opportunity
+                            </button>
+                        </div>
+                        <div className="flex-1 overflow-auto p-8">
+                            <div className="max-w-5xl mx-auto">
+                                <p className="text-sm text-slate-400 mb-6 max-w-2xl">
+                                    Each opportunity is a folder holding its finished résumé. <b className="text-slate-200">+ New opportunity</b> clones
+                                    your current résumé into a fresh, independent folder to tailor for the next role — your existing finals stay put.
+                                </p>
+                                <div className="text-[10px] font-bold uppercase tracking-widest text-amber-300/80 mb-3">Opportunities</div>
+                                <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                                    {opps.map(o => <Folder key={o.name} opp={o} />)}
+                                </div>
+
+                                {drafts.length > 0 && (
+                                    <div className="mt-10">
+                                        <button onClick={() => setShowArchive(a => !a)} className="text-[10px] font-bold uppercase tracking-widest text-slate-500 hover:text-slate-300 mb-2">
+                                            {showArchive ? '▾' : '▸'} Archive — earlier drafts ({drafts.length})
+                                        </button>
+                                        {showArchive && (
+                                            <div className="glass-panel rounded-xl divide-y divide-white/5">
+                                                {drafts.map(v => (
+                                                    <div key={v.id} className="flex items-center gap-3 px-4 py-2 text-xs">
+                                                        <span className="font-mono text-slate-500 w-8">{v.name}</span>
+                                                        <span className="flex-1 text-slate-400 truncate">{normalizeData(v.data).basics.label}</span>
+                                                        <button onClick={() => openBuild(v.id)} className="text-blue-400 hover:text-blue-300">open</button>
+                                                        <button onClick={() => duplicateFrom(v.id)} className="text-slate-500 hover:text-slate-300">dupe</button>
+                                                        {versions.length > 1 && <button onClick={() => deleteVersion(v.id)} className="text-slate-600 hover:text-red-400">✕</button>}
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        )}
+                                    </div>
+                                )}
+                            </div>
+                        </div>
+                        {dragging && <DropOverlay />}
+                        {toast && <Toast toast={toast} />}
+                    </div>
+                );
+            }
+
+            /* ---------- Builder ---------- */
+            return (
+                <div id="app-shell" className="min-h-screen flex flex-col">
+                    <div className="no-print sticky top-0 z-20 glass-panel border-b border-white/5 px-5 py-3 flex items-center gap-3 flex-wrap" style={{ background: 'rgba(2,6,23,0.85)' }}>
+                        <button onClick={() => setView('gallery')} className="text-xs font-mono text-slate-400 hover:text-white transition-colors">← Formats</button>
+                        <div className="text-xs font-mono text-slate-600">{(TEMPLATES.find(t => t.id === template) || {}).name}</div>
+                        <button onClick={() => setView('studio')}
+                            className="px-3 py-1.5 rounded-lg text-xs font-bold border border-amber-600/50 text-amber-300 hover:bg-amber-900/20 transition-colors">
+                            ◳ Studio
+                        </button>
+                        <button onClick={() => setView('wiki')} title="Help & Wiki"
+                            className="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-500 hover:bg-slate-800 transition-colors">?</button>
+                        <div className="h-5 w-px bg-slate-700" />
+                        <div className="flex gap-1 items-center">
+                            {versions.map(v => (
+                                <button key={v.id} onClick={() => switchVersion(v.id)}
+                                    title={v.id === activeVersion ? 'Currently viewing ' + v.name : 'Switch to ' + v.name}
+                                    className={"group px-2.5 py-1 rounded-md text-xs font-mono font-bold transition-colors " + (v.id === activeVersion
+                                        ? "bg-emerald-600 text-white" : (isFinal(v.id) ? "text-amber-300 hover:bg-slate-800 border border-amber-700/50" : "text-slate-400 hover:bg-slate-800 border border-slate-800"))}>
+                                    {isFinal(v.id) && <span title="Working final" className="mr-0.5">★</span>}{v.name.length > 12 ? v.name.slice(0, 11) + '…' : v.name}
+                                    {versions.length > 1 && (
+                                        <span title={'Delete ' + v.name}
+                                            onClick={e => { e.stopPropagation(); deleteVersion(v.id); }}
+                                            className="ml-1.5 text-[9px] opacity-0 group-hover:opacity-60 hover:!opacity-100">✕</span>
+                                    )}
+                                </button>
+                            ))}
+                            <button onClick={() => duplicateFrom(activeVersion)} title="Duplicate the current version into a new editable copy"
+                                className="px-2 py-1 rounded-md text-xs font-mono text-slate-500 hover:text-slate-200 hover:bg-slate-800 transition-colors">
+                                + copy
+                            </button>
+                        </div>
+                        <div className="flex-1" />
+                        <button onClick={() => fileRef.current && fileRef.current.click()}
+                            className="px-3 py-1.5 rounded-lg text-xs font-semibold border border-slate-700 text-slate-300 hover:bg-slate-800 transition-colors">
+                            ⇪ Import zip / json
+                        </button>
+                        <button onClick={exportJson}
+                            title="Writes this version's content to a JSON file in Downloads — hand it to Claude to sync your edits"
+                            className="px-3 py-1.5 rounded-lg text-xs font-semibold border border-emerald-700/60 text-emerald-400 hover:bg-emerald-900/20 transition-colors">
+                            💾 Save {(versions.find(v => v.id === activeVersion) || {}).name}
+                        </button>
+                        <button onClick={savePdfToDownloads} disabled={exporting}
+                            title="Generate a one-page PDF and save it straight to your Downloads folder (no dialog)"
+                            className="px-4 py-1.5 rounded-lg text-xs font-bold bg-blue-600 hover:bg-blue-500 text-white transition-colors disabled:opacity-60">
+                            {exporting ? 'Saving…' : '⬇ Save PDF to Downloads'}
+                        </button>
+                        <button onClick={printResume} title="Open the browser print dialog — vector, selectable text"
+                            className="px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-slate-700 text-slate-300 hover:bg-slate-800 transition-colors">
+                            Print
+                        </button>
+                        <button onClick={resetAll} title="Reset to defaults"
+                            className="px-2 py-1.5 rounded-lg text-xs text-slate-600 hover:text-red-400 transition-colors">
+                            Reset
+                        </button>
+                        <input ref={fileRef} type="file" accept=".zip,.json" className="hidden"
+                            onChange={e => { const f = e.target.files[0]; if (f) importFile(f); e.target.value = ''; }} />
+                    </div>
+
+                    <div className="flex-1 flex min-h-0">
+                        {/* Canvas */}
+                        <div id="preview-pane" className="flex-1 overflow-auto p-8 flex justify-center items-start"
+                            onClickCapture={() => setSel(null)}>
+                            <EditCtx.Provider value={{ upd, sel, select: setSel }}>
+                                {/* zoom-shell = screen-only magnification; print CSS forces it back to 1 */}
+                                <div id="zoom-shell" style={{ zoom: previewZoom }}>
+                                {/* Fixed to exactly one page and clipped, so the sheet ends cleanly
+                                    at the page edge — no dashed line, no white spilling past it.
+                                    Overflow status is shown by the Fit indicator in the panel. */}
+                                <div id="print-area" className="shadow-2xl rounded-sm relative overflow-hidden"
+                                    style={{ width: PAPER_W, height: PAGE_H, ...paperBg }}>
+                                    {/* zoom (not font-size em) so the templates' px sizing scales too */}
+                                    <div style={{ zoom: scale, width: PAPER_W / scale, minHeight: PAGE_H / scale }}>
+                                        <ActiveTemplate d={data} accent={accent} vars={vars} F={F} />
+                                    </div>
+                                    <PaperChrome vars={vars} accent={accent} d={data} tpl={template} />
+                                </div>
+                                </div>
+                            </EditCtx.Provider>
+                            <div className="no-print fixed bottom-5 z-30 flex items-center gap-1 glass-panel rounded-full px-2 py-1"
+                                style={{ left: 24, background: 'rgba(2,6,23,0.85)' }}>
+                                <button onClick={() => setPreviewZoom(z => Math.max(0.5, +(z - 0.1).toFixed(1)))}
+                                    className="w-6 h-6 rounded-full text-slate-400 hover:text-white hover:bg-slate-700 text-sm">−</button>
+                                <button onClick={() => setPreviewZoom(1)} title="Reset zoom"
+                                    className="text-[10px] font-mono text-slate-400 hover:text-white w-10 text-center">{Math.round(previewZoom * 100)}%</button>
+                                <button onClick={() => setPreviewZoom(z => Math.min(2, +(z + 0.1).toFixed(1)))}
+                                    className="w-6 h-6 rounded-full text-slate-400 hover:text-white hover:bg-slate-700 text-sm">+</button>
+                            </div>
+                        </div>
+
+                        {/* Right pane — Properties / Inspiration */}
+                        <div className="no-print w-[320px] shrink-0 glass-panel border-l border-white/5 overflow-y-auto"
+                            style={{ maxHeight: 'calc(100vh - 58px)', background: 'rgba(2,6,23,0.6)' }}>
+                            <div className="flex border-b border-white/10 sticky top-0 z-10" style={{ background: 'rgba(2,6,23,0.95)' }}>
+                                {[['props', 'Properties'], ['inspo', 'References']].map(([k, lbl]) => (
+                                    <button key={k} onClick={() => setPaneTab(k)}
+                                        className={"flex-1 py-2.5 text-[10px] font-bold uppercase tracking-widest transition-colors " + (paneTab === k
+                                            ? "text-white border-b-2 border-blue-500" : "text-slate-500 hover:text-slate-300")}>
+                                        {lbl}
+                                    </button>
+                                ))}
+                            </div>
+
+                            {paneTab === 'props' && <>
+                                <Panel title="Selection">
+                                    <SelectionPanel sel={sel} data={data} upd={upd} setSel={setSel} />
+                                </Panel>
+                                <Panel title="Format">
+                                    <div className="flex flex-wrap gap-1">
+                                        {TEMPLATES.map(t => (
+                                            <button key={t.id} onClick={() => setTemplate(t.id)}
+                                                className={"px-2.5 py-1 rounded-md text-xs font-semibold transition-colors " + (template === t.id
+                                                    ? "bg-blue-600 text-white" : "text-slate-400 hover:bg-slate-800 border border-slate-800")}>
+                                                {t.name}
+                                            </button>
+                                        ))}
+                                    </div>
+                                </Panel>
+                                <Panel title="Variables">
+                                    {VAR_DEFS.map(def => (
+                                        <VarRow key={def.k} label={def.label} hint={def.hint} value={vars[def.k]} opts={def.opts}
+                                            onChange={v => setVars(x => ({ ...x, [def.k]: v }))} />
+                                    ))}
+                                </Panel>
+                                <Panel title="Theme">
+                                    <div className="flex gap-1.5 items-center flex-wrap">
+                                        {ACCENTS.map(c => (
+                                            <button key={c} onClick={() => setAccent(c)} title={c}
+                                                className="w-5 h-5 rounded-full border-2 transition-transform hover:scale-110"
+                                                style={{ background: c, borderColor: accent === c ? '#fff' : 'transparent' }} />
+                                        ))}
+                                        <label title="Pick any color"
+                                            className="relative w-5 h-5 rounded-full border-2 cursor-pointer transition-transform hover:scale-110 overflow-hidden"
+                                            style={{ background: 'conic-gradient(#f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00)', borderColor: ACCENTS.includes(accent) ? 'transparent' : '#fff' }}>
+                                            <input type="color" value={accent} onChange={e => setAccent(e.target.value)}
+                                                className="absolute inset-0 opacity-0 cursor-pointer" />
+                                        </label>
+                                        <div className="flex-1" />
+                                        <span className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold" title="Overall type size on the page">Type size</span>
+                                        {SCALES.map(s => (
+                                            <button key={s.label} onClick={() => setScale(s.v)}
+                                                title={'Type size — ' + (s.label === 'S' ? 'small (fits more)' : s.label === 'M' ? 'medium' : 'large (fills more)')}
+                                                className={"px-2 py-1 rounded-md text-xs font-mono transition-colors " + (scale === s.v
+                                                    ? "bg-slate-700 text-white" : "text-slate-500 hover:bg-slate-800")}>
+                                                {s.label}
+                                            </button>
+                                        ))}
+                                    </div>
+                                    <div className="flex items-center gap-2 pt-1">
+                                        <button onClick={fitPage}
+                                            title="Set the largest type size that still fits one page"
+                                            className="px-2.5 py-1 rounded-md text-[10px] font-bold border border-slate-700 text-slate-300 hover:bg-slate-800 transition-colors">
+                                            ⤢ Fit page
+                                        </button>
+                                        <span className="text-[10px] font-mono" style={{ color: contentH == null ? '#475569' : contentH > PAGE_H ? '#f87171' : '#34d399' }}>
+                                            {contentH == null ? 'measuring…'
+                                                : contentH > PAGE_H ? (contentH - PAGE_H) + 'px over one page'
+                                                    : (PAGE_H - contentH) + 'px of room left'}
+                                        </span>
+                                        <span className="text-[10px] font-mono text-slate-600">{Math.round(scale * 100)}%</span>
+                                    </div>
+                                </Panel>
+                                <Panel title="Structure" defaultOpen={false}>
+                                    <StructurePanel data={data} upd={upd} sel={sel} setSel={setSel} />
+                                </Panel>
+                                <Panel title="Archive" defaultOpen={false}>
+                                    <p className="text-[11px] text-slate-500 leading-relaxed mb-1">
+                                        Every version is a saved build. <b className="text-amber-300">★</b> is your
+                                        working final. Duplicate any build to branch an alternate for a new
+                                        opportunity — the copy is fully independent.
+                                    </p>
+                                    {versions.map(v => (
+                                        <div key={v.id} className={"flex items-center gap-1.5 rounded-md px-1.5 py-1 " + (v.id === activeVersion ? "bg-emerald-900/20" : "")}>
+                                            <button title={isFinal(v.id) ? 'Working final — click to un-star' : 'Mark as working final'}
+                                                onClick={() => toggleFinal(v.id)}
+                                                className={"text-xs " + (isFinal(v.id) ? "text-amber-300" : "text-slate-600 hover:text-slate-300")}>★</button>
+                                            <input value={v.name} onChange={e => renameVersion(v.id, e.target.value)}
+                                                onFocus={() => switchVersion(v.id)}
+                                                className={"flex-1 min-w-0 bg-transparent border border-transparent hover:border-slate-700 focus:border-blue-500/60 rounded px-1 py-0.5 text-[11px] font-mono focus:outline-none " + (v.id === activeVersion ? "text-emerald-300" : "text-slate-300")} />
+                                            <button title="Duplicate this build" onClick={() => duplicateFrom(v.id)}
+                                                className="text-[10px] text-slate-500 hover:text-blue-300 px-1">dupe</button>
+                                            {versions.length > 1 && (
+                                                <button title="Delete this build" onClick={() => deleteVersion(v.id)}
+                                                    className="text-[10px] text-slate-600 hover:text-red-400 px-0.5">✕</button>
+                                            )}
+                                        </div>
+                                    ))}
+                                    <button onClick={() => duplicateFrom(activeVersion)}
+                                        className="mt-1.5 w-full px-2 py-1 rounded-md text-[10px] font-semibold border border-slate-700 text-slate-300 hover:bg-slate-800 transition-colors">
+                                        + Duplicate current build
+                                    </button>
+                                </Panel>
+                            </>}
+
+                            {paneTab === 'inspo' && (
+                                <div className="p-3 space-y-3">
+                                    <p className="text-[11px] text-slate-500 leading-relaxed">
+                                        Real places to pull from. Open one, find something you like, tell me —
+                                        and I'll wire it in. <span className="text-slate-300">Apply</span> instantly
+                                        restyles the page using the variable mapping listed on each card.
+                                    </p>
+                                    {REFS.map(r => (
+                                        <div key={r.name} className="glass-panel rounded-lg p-3">
+                                            <a href={r.url} target="_blank" rel="noreferrer"
+                                                className="font-bold text-sm text-blue-400 hover:text-blue-300 hover:underline">
+                                                {r.name} ↗
+                                            </a>
+                                            <p className="text-[11px] text-slate-400 leading-relaxed mt-1">{r.steal}</p>
+                                            <p className="text-[11px] text-slate-500 leading-relaxed mt-1.5">
+                                                <span className="text-slate-300 font-semibold">Applying it:</span> {r.does}
+                                            </p>
+                                            <div className="text-[9px] font-mono text-slate-600 mt-1.5">{refSets(r)}</div>
+                                            <button onClick={() => { setVars(normVars(r.vars)); notify('Applied — ' + r.name + '. Look left.'); }}
+                                                className="mt-2 px-3 py-1.5 rounded-md text-[10px] font-bold bg-blue-600 hover:bg-blue-500 text-white transition-colors">
+                                                Apply this look →
+                                            </button>
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+                        </div>
+                    </div>
+                    {dragging && <DropOverlay />}
+                    {toast && <Toast toast={toast} />}
+                </div>
+            );
+        };
+
+        const DropOverlay = () => (
+            <div className="no-print fixed inset-0 z-50 flex items-center justify-center pointer-events-none"
+                style={{ background: 'rgba(2,6,23,0.8)', backdropFilter: 'blur(4px)' }}>
+                <div className="border-2 border-dashed border-blue-500 rounded-2xl px-16 py-12 text-center">
+                    <div className="text-3xl mb-2">⇩</div>
+                    <div className="font-bold text-lg">Drop your content</div>
+                    <div className="text-slate-400 text-sm mt-1 font-mono">resume-content.zip · resume-data.json</div>
+                </div>
+            </div>
+        );
+
+        const Toast = ({ toast }) => (
+            <div className={"no-print fixed bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-lg text-sm font-medium shadow-2xl " +
+                (toast.isError ? "bg-red-950 border border-red-800 text-red-200" : "bg-slate-800 border border-slate-700 text-slate-100")}>
+                {toast.msg}
+            </div>
+        );
+
+        ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+    </script>
+</body>
+
+</html>
